@@ -1,6 +1,6 @@
 #pragma once
 // Text log the app can read and save (kernel only).
-#define VD_KLOG_SIZE (32 * 1024)
+#define VD_KLOG_SIZE (64 * 1024)
 #ifdef __cplusplus
 extern "C" {
 #endif

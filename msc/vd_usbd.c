@@ -91,10 +91,12 @@ static volatile int sInBusy, sOutBusy, sInStalled, sOutStalled;
 static volatile int sInRc, sOutRc, sInLen, sOutLen;
 static uint8_t* sOutDest;
 static uint16_t sOutWant;
-static uint32_t sInCmdBytes;        // data sent to the host for the current command
-static uint32_t sLastInLen;         // length of the last IN transfer           // what TinyUSB asked for (the request may be bigger)
+static uint32_t sInCmdBytes;
+static uint8_t sLastOp;             // SCSI operation of the current command        // data sent to the host for the current command
+static uint32_t sLastInLen;         // length of the last IN transfer
+static volatile int sZlpPending;    // our own zero-length packet (not TinyUSB's) is on its way           // what TinyUSB asked for (the request may be bigger)
 static unsigned sTrace;             // the first USB events are logged one by one
-#define TRACE_MAX 80
+#define TRACE_MAX 400
 #define TRACE(...) do { if (sTrace < TRACE_MAX) { sTrace++; vdlog(__VA_ARGS__); } } while (0)
 static volatile int sAttached, sConnected, sRegistered, sStopping, sHighSpeed;
 
@@ -272,6 +274,9 @@ bool usbd_edpt_xfer(uint8_t rhport, uint8_t ep, uint8_t* buf, uint16_t len)
         sLastInLen = len;
         if (!(len == 13 && buf[0] == 'U' && buf[1] == 'S' && buf[2] == 'B' && buf[3] == 'S'))
             sInCmdBytes += len;
+        else if (buf[12] != 0)
+            vdlog("command %02x failed (status %u, residue %u)", sLastOp, buf[12],
+                  buf[8] | (buf[9] << 8) | (buf[10] << 16) | ((unsigned)buf[11] << 24));
         r = ksceUdcdReqSend(&sInReq);
         if (r < 0)
             sInBusy = 0;
@@ -318,15 +323,15 @@ bool usbd_edpt_busy(uint8_t rhport, uint8_t ep)
     return (ep & 0x80) ? sInBusy : sOutBusy;
 }
 
-// SceUdcd doesn't tell us when the host clears a halt (CLEAR_FEATURE): test
-// 04 Dec 07:47 - after TinyUSB stalled the IN endpoint (the host asked for more
-// than a command returns, e.g. READ FORMAT CAPACITIES), the status never
-// followed and Windows gave up. So, as TinyUSB does for the CXD56 (whose stack
-// doesn't forward ClearFeature either), the IN endpoint is treated as cleared
-// straight away and the status is queued:
-//  * if the data already ended with a short packet, that ends the data stage
-//    for the host, so no stall is needed at all (as Linux's USB gadget does);
-//  * otherwise the endpoint is stalled and the status waits behind it.
+// SceUdcd doesn't tell us when the host clears a halt (CLEAR_FEATURE), and a
+// transfer queued behind a stalled endpoint gets cancelled (tests 04 Dec 07:47
+// and 07:52). So the IN endpoint is never really stalled. Where TinyUSB would
+// stall it (the host asked for more data than the command returns, or the
+// command failed before sending any), the data stage is ended the other way
+// the BOT spec allows, as Linux's USB gadget does: with a short packet - the
+// data's own last packet if it was short, else a zero-length packet - and the
+// status follows straight away (TinyUSB's "clear halt" path, like its CXD56
+// workaround).
 static void queueClearHalt(uint8_t ep)
 {
     SceUdcdEP0DeviceRequest req;
@@ -344,23 +349,39 @@ void usbd_edpt_stall(uint8_t rhport, uint8_t ep)
     if (ep & 0x80)
     {
         uint32_t mps = sHighSpeed ? 512 : 64;
-        int shortEnded = sInCmdBytes > 0 && (sLastInLen % mps) != 0;
-        sInStalled = 1;
-        if (!shortEnded)
+        sInStalled = 1;     // as far as TinyUSB knows
+        if (sInCmdBytes > 0 && (sLastInLen % mps) != 0)
         {
-            sStats.stalls++;
-            int r = ksceUdcdStall(&sEndpoints[1]);
-            TRACE("stall ep 81 -> %x", r);
+            TRACE("data ended with a short packet: status next (no stall)");
+            queueClearHalt(EP_IN);
+        }
+        else if (!sInBusy)
+        {
+            memset(&sInReq, 0, sizeof(sInReq));
+            sInReq.endpoint = &sEndpoints[1];
+            sInReq.data = sInBounce;
+            sInReq.attributes = SCE_UDCD_DEVICE_REQUEST_ATTR_PHYCONT;
+            sInReq.size = 0;
+            sInReq.onComplete = inDone;
+            sInBusy = 1;
+            sZlpPending = 1;
+            int r = ksceUdcdReqSend(&sInReq);
+            TRACE("zero-length packet ends the data stage -> %x", r);
+            if (r < 0)
+            {
+                sInBusy = 0;
+                sZlpPending = 0;
+                queueClearHalt(EP_IN);
+            }
         }
         else
-            TRACE("short data ended the transfer: no stall needed");
-        queueClearHalt(EP_IN);
+            queueClearHalt(EP_IN);
         return;
     }
     sOutStalled = 1;
     sStats.stalls++;
     int r = ksceUdcdStall(&sEndpoints[2]);
-    TRACE("stall ep 02 -> %x", r);
+    vdlog("stall ep 02 -> %x", r);
 }
 
 void usbd_edpt_clear_stall(uint8_t rhport, uint8_t ep)
@@ -506,6 +527,7 @@ static void cancelAll(void)
     ksceUdcdClearFIFO(&sEndpoints[2]);
     sInBusy = sOutBusy = 0;
     sInStalled = sOutStalled = 0;
+    sZlpPending = 0;
 }
 
 // One round of USB work: waits up to timeout_ms for something to happen and
@@ -579,6 +601,7 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
             if (len == 31 && sOutBounce[0] == 'U' && sOutBounce[1] == 'S' && sOutBounce[2] == 'B' && sOutBounce[3] == 'C')
             {
                 sInCmdBytes = 0;    // a new command
+                sLastOp = sOutBounce[15];
                 TRACE("  SCSI op %02x, host wants %u bytes", sOutBounce[15],
                       sOutBounce[8] | (sOutBounce[9] << 8) | (sOutBounce[10] << 16) | ((unsigned)sOutBounce[11] << 24));
             }
@@ -590,7 +613,15 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
             vdlog("OUT completion rc %d", sOutRc);
         }
     }
-    if ((bits & EV_IN_DONE) && sInBusy)
+    if ((bits & EV_IN_DONE) && sInBusy && sZlpPending)
+    {
+        // our zero-length packet went: now the status (TinyUSB never saw it)
+        sInBusy = 0;
+        sZlpPending = 0;
+        TRACE("zero-length packet done rc %d", sInRc);
+        queueClearHalt(EP_IN);
+    }
+    else if ((bits & EV_IN_DONE) && sInBusy)
     {
         sInBusy = 0;
         TRACE("IN done rc %d len %d", sInRc, sInLen);
