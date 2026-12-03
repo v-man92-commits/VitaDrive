@@ -172,7 +172,7 @@ int vd_isImageName(const char* name)
 {
     if (!name[0] || name[0] == '.')
         return 0;
-    static const char* skip[] = { ".txt", ".cue", ".cdt", ".log", ".ini", ".md", ".sfo", ".vpk", 0 };
+    static const char* skip[] = { ".txt", ".log", ".ini", ".md", ".sfo", ".vpk", 0 };
     for (int i = 0; skip[i]; i++)
         if (endsWith(name, skip[i]))
             return 0;

@@ -3,7 +3,15 @@
 // ImageDisk. Shared by the Vita kernel module and the host tests.
 #include <nds/ndstypes.h>
 #include "cdLayout.h"
+#ifdef __cplusplus
 #include "mountIpc.h"
+#else
+// mountIpc.h aligns its IPC structs with C++ alignas; C code (the app) only
+// needs its constants and doesn't use those structs.
+#define alignas(x)
+#include "mountIpc.h"
+#undef alignas
+#endif
 #include "vd_files.h"
 
 /// What the app asks for. The file paths travel separately (the kernel opens

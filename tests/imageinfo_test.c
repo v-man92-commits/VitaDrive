@@ -55,7 +55,7 @@ int main(void)
     vd_formatSize(b, sizeof b, 4294966784ull); CHECK(!strcmp(b, "3.9 GB"), "size %s", b);
     vd_formatSize(b, sizeof b, 700); CHECK(!strcmp(b, "700 B"), "size %s", b);
     vd_formatSize(b, 4, 512ull << 20); CHECK(!strcmp(b, "512"), "truncated %s", b);
-    CHECK(vd_isImageName("game.iso") && vd_isImageName("XBOX.IMG") && !vd_isImageName("notes.TXT") && !vd_isImageName(".hidden") && !vd_isImageName("a.cue"), "names");
+    CHECK(vd_isImageName("game.iso") && vd_isImageName("XBOX.IMG") && !vd_isImageName("notes.TXT") && !vd_isImageName(".hidden") && vd_isImageName("a.cue"), "names (cue sheets are listed)");
     CHECK(vd_nameCompare("abc", "ABD") < 0 && vd_nameCompare("B", "a") > 0 && vd_nameCompare("Same", "same") == 0, "compare");
     free(m.data); free(t.data);
     printf("imageinfo: %d checks passed, %d failed\n", passes, fails);
