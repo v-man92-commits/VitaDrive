@@ -6,7 +6,7 @@
 |---|---|
 | Repo | github.com/v-man92-commits/VitaDrive |
 | Toolchain | VitaSDK can't be downloaded in Claude's workspace, so Claude built a compatible one from source (vita-toolchain + libelf + libzip, stubs from vita-headers, xPack GCC 14 for Cortex-A9). It builds VitaShell's own usbdevice module correctly. `build.sh` also works with a normal VitaSDK. |
-| USB route (feasibility) | **FAT32 image mounts as a USB disk (log 18:32: the PC read the boot sector, FATs and root folder).** 4 GB FAT32 IMAGE_02.img also mounts (Windows read it and wrote its dirty flag). **The built-in driver's CD-ROM mode fails before it even opens the file (start error 80244116)**, so CD/DVD needs stage 2 (own USB driver). **FATX (IMAGE_03) mounts with the size fix** (log 19:20); whether FATXplorer/the Xbox can use it is still to check. The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
+| USB route (feasibility) | **FAT32 image mounts as a USB disk (log 18:32: the PC read the boot sector, FATs and root folder).** 4 GB FAT32 IMAGE_02.img also mounts (Windows read it and wrote its dirty flag). **The built-in driver's CD-ROM mode fails before it even opens the file (start error 80244116)**, so CD/DVD needs stage 2 (own USB driver). **FATX (IMAGE_03) mounts with the size fix** (log 19:20); ✅ **FATXplorer works with it** (19:39); the original Xbox is still to check. The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
 | Stage 1 test build | `VitaDrive.vpk` (app + kernel helper). Host tests pass (22 checks); every system function it calls is in the VitaSDK NID database. No emulator test possible: Vita3K can't run taiHEN/kernel plugins or USB. |
 
 ## To do now (you): test stage 1
@@ -41,6 +41,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-03 19:39:** Hardware: ✅ **FATX image works in FATXplorer** through VitaDrive. Left for stage 1: the original Xbox, and copying a file onto a FAT image from Windows.
 
 * **2026-12-03 19:20:** Your log (build 03Dec-1855): **FATX IMAGE_03 mounted with the size fix**: the driver's probe got the faked boot sector (524288 sectors = 256 MB, correct), accepted it, and from then on the PC read the real image (sector 0 is the FATX superblock again for the PC). Windows then kept re-reading sectors 0, 2 and 64 in a loop (396 reads, nothing further in): that's Windows probing a disk it can't recognise, as expected for FATX. FAT16 IMAGE_01 mounted again too. Stage 1 result so far: the built-in driver handles disk images (FAT16/32, FATX with the fix); discs need stage 2.
 
