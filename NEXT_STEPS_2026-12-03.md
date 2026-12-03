@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-03 18:40)
+# VitaDrive: next steps (updated 2026-12-03 18:50)
 
 ## Where things stand
 
@@ -6,7 +6,7 @@
 |---|---|
 | Repo | github.com/v-man92-commits/VitaDrive |
 | Toolchain | VitaSDK can't be downloaded in Claude's workspace, so Claude built a compatible one from source (vita-toolchain + libelf + libzip, stubs from vita-headers, xPack GCC 14 for Cortex-A9). It builds VitaShell's own usbdevice module correctly. `build.sh` also works with a normal VitaSDK. |
-| USB route (feasibility) | **Stage 1 built, not tested yet.** The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
+| USB route (feasibility) | **FAT32 image mounts as a USB disk (log 18:32: the PC read the boot sector, FATs and root folder).** ISO as CD-ROM failed without the size fix; retest with this build. The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
 | Stage 1 test build | `VitaDrive.vpk` (app + kernel helper). Host tests pass (22 checks); every system function it calls is in the VitaSDK NID database. No emulator test possible: Vita3K can't run taiHEN/kernel plugins or USB. |
 
 ## To do now (you): test stage 1
@@ -41,6 +41,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-03 18:50:** Your log (18:32): **FAT32 IMAGE_01.img mounted as a USB disk**: the driver read the first sector once (its size probe), then the PC read the boot sector, FATs and root folder (25 reads, no writes). **ISO as CD-ROM failed**: the driver read only the ISO's first sector (all zeros on an ISO) and gave up, so the CD-ROM mode also takes the size from that first sector. △ now uses the size fix (the faked sector is only given to that first probe read; the PC's own reads see the real image, as the log confirms for the disk). The log file now keeps the last 40 status lines (it lost the ISO's result codes).
 
 * **2026-12-03 18:40:** Your 18:31 crash (FAT32 mount after a failed ISO mount): the bridge lookup worked (its function addresses were in the dump), but after the failed ISO mount the app unloaded the bridge and then, on the next mount, skipped reloading it because the helper was still marked as loaded, so it called a cleared function pointer. Fixed: the bridge is reloaded for every mount, and the app refuses to mount (instead of crashing) if it isn't bound. The ISO failure's reason is in ux0:data/VitaDrive/log.txt.
 

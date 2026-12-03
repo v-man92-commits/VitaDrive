@@ -210,16 +210,18 @@ static int (*vdGetStats)(VitaDriveStats* stats);
 static int sMounted;
 static char sMountedName[NAME_LEN];
 static const char* sMountedAs = "";
-static char sStatus[6][COLS + 1];
+#define STATUS_KEEP 40     // lines kept for the log file
+#define STATUS_SHOW 6      // lines shown on screen
+static char sStatus[STATUS_KEEP][COLS + 1];
 static int sStatusCount;
 
 static void status(const char* f, ...)
 {
-    if (sStatusCount == 6)
+    if (sStatusCount == STATUS_KEEP)
     {
-        for (int i = 1; i < 6; i++)
+        for (int i = 1; i < STATUS_KEEP; i++)
             memcpy(sStatus[i - 1], sStatus[i], sizeof(sStatus[0]));
-        sStatusCount = 5;
+        sStatusCount = STATUS_KEEP - 1;
     }
     va_list ap;
     va_start(ap, f);
@@ -367,7 +369,7 @@ static void mountImage(const Image* im, int asCd, int anyImage)
     int r1 = sceUsbstorVStorSetDeviceInfo("VitaDrive", "0.10");
     int r2 = sceUsbstorVStorSetImgFilePath(path);
     int r3 = (r1 < 0 || r2 < 0) ? -1 : sceUsbstorVStorStart(asCd ? SCE_USBSTOR_VSTOR_TYPE_CDROM : SCE_USBSTOR_VSTOR_TYPE_FAT);
-    status("Info %08X  Path %08X  Start %08X", r1, r2, r3);
+    status("%s: info %08X path %08X start %08X", im->name, r1, r2, r3);
     if (r1 < 0 || r2 < 0 || r3 < 0)
     {
         sceMtpIfStartDriver(1);
@@ -378,7 +380,7 @@ static void mountImage(const Image* im, int asCd, int anyImage)
     }
     sMounted = 1;
     fmt(sMountedName, sizeof(sMountedName), "%s", im->name);
-    sMountedAs = asCd ? "CD-ROM drive" : (anyImage ? "USB disk (size fix)" : "USB disk");
+    sMountedAs = asCd ? "CD-ROM drive (size fix)" : (anyImage ? "USB disk (size fix)" : "USB disk");
     status("Mounted %s as %s", im->name, sMountedAs);
 }
 
@@ -429,8 +431,9 @@ static void draw(void)
     }
     else
         text(1, r, GREY, "Nothing mounted");
-    for (int i = 0; i < sStatusCount; i++)
-        text(1, r + 3 + i, WHITE, sStatus[i]);
+    int first = sStatusCount > STATUS_SHOW ? sStatusCount - STATUS_SHOW : 0;
+    for (int i = first; i < sStatusCount; i++)
+        text(1, r + 3 + i - first, WHITE, sStatus[i]);
     text(1, ROWS - 2, GREY, "X: disk  []: disk+size fix  /\\: CD-ROM  O: unmount");
     text(1, ROWS - 1, GREY, "SELECT: save log  R: rescan  START: exit");
 }
@@ -461,7 +464,7 @@ int main(void)
         if (down & SCE_CTRL_SQUARE && sImageCount)
             mountImage(&sImages[sCursor], 0, 1);
         if (down & SCE_CTRL_TRIANGLE && sImageCount)
-            mountImage(&sImages[sCursor], 1, 0);
+            mountImage(&sImages[sCursor], 1, 1);   // ISOs need the size fix (test 18:31: plain CD-ROM mode fails)
         if (down & SCE_CTRL_CIRCLE)
             unmountImage();
         if (down & SCE_CTRL_SELECT)

@@ -16,7 +16,7 @@ the one VitaShell's USB mode uses) to share one image file at a time:
 |---|---|
 | ✕ | USB disk (FAT/exFAT images, read/write) |
 | □ | USB disk with the size fix (FATX, MBR/GPT, raw images) |
-| △ | CD-ROM drive (ISO) |
+| △ | CD-ROM drive (ISO, with the size fix) |
 | ○ | unmount |
 | SELECT | save the log (it is also saved after every mount) |
 | R | rescan `ux0:images/` |
