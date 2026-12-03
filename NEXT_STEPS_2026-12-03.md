@@ -1,0 +1,46 @@
+# VitaDrive: next steps (updated 2026-12-03 17:45)
+
+## Where things stand
+
+| Item | Status |
+|---|---|
+| Repo | github.com/v-man92-commits/VitaDrive |
+| Toolchain | VitaSDK can't be downloaded in Claude's workspace, so Claude built a compatible one from source (vita-toolchain + libelf + libzip, stubs from vita-headers, xPack GCC 14 for Cortex-A9). It builds VitaShell's own usbdevice module correctly. `build.sh` also works with a normal VitaSDK. |
+| USB route (feasibility) | **Stage 1 built, not tested yet.** The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
+| Stage 1 test build | `VitaDrive.vpk` (app + kernel helper). Host tests pass (22 checks); every system function it calls is in the VitaSDK NID database. No emulator test possible: Vita3K can't run taiHEN/kernel plugins or USB. |
+
+## To do now (you): test stage 1
+
+Setup:
+1. Install `VitaDrive.vpk` with VitaShell.
+2. Copy a few images to `ux0:images/` (use **copies**). Good test set:
+   - a FAT32 `.img` (e.g. one made by DSPicoDrive and formatted on the PC),
+   - a FATX image (Xbox memory unit, e.g. SKELE-KEY-XBOX.img),
+   - an `.iso`.
+3. If VitaShell's USB mode is on, turn it off. Close VitaShell.
+4. Start VitaDrive, plug the Vita into the PC.
+
+Tests (after each: press ○ to unmount; the log is saved to `ux0:data/VitaDrive/log.txt`):
+1. **FAT32 image, ✕:** does a drive appear on Windows with the image's files? Copy a file to it and back. Speed?
+2. **FATX image, ✕** then (after ○) **□:** does Windows see a disk of the right size (FATXplorer)? Then the same on the **Xbox** with □.
+3. **ISO, △:** does a CD/DVD drive appear with the ISO's files?
+4. Anything that fails: the status lines on screen show the result codes. Send a photo of the screen and the log file.
+
+If the Vita freezes: hold power to turn it off. Nothing is installed permanently: the kernel helper is only loaded while VitaDrive has an image mounted (no config.txt changes).
+
+## Next development steps (me)
+
+1. From the stage 1 logs: decide whether the built-in driver is good enough for disk images (FAT/FATX/Xbox) and ISOs.
+2. **Stage 2:** own USB mass-storage plugin on `SceUdcd` (the API udcd-uvc and vitastick use): bulk-only transport + SCSI, reusing DSPicoDrive's MSC/CD code (READ TOC, READ CD, audio tracks, DVD profile, CD-Text). Needed for BIN/CUE and mixed-mode CDs; also gives full control for the Xbox.
+3. App: DSPicoDrive-style UI (image details, create images, safety checks), then web/phone control over the Vita's WiFi.
+
+## Known limits (stage 1)
+
+- One image at a time; the app must stay open while mounted (don't suspend).
+- CD-ROM mode: probably ISO only (2048-byte sectors); BIN/CUE needs stage 2.
+- The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
+
+## Change log
+
+* **2026-12-03 17:45:** Stage 1 feasibility build: app (lists `ux0:images/`, detects FAT/exFAT/NTFS/FATX/XTAF/MBR/GPT/ISO/UDF/Xbox images, mounts via the built-in driver as disk or CD-ROM, on-screen result codes) and kernel helper (path patch, exFAT fix, size fix for non-FAT images on the driver's first read, I/O log). Toolchain bootstrapped from source. Host tests and import check pass.
+* **2026-12-03 17:10:** Feasibility research: the built-in driver (`sceUsbstorVStor*`, types FAT and CDROM) reads the image through normal file I/O, so a file path works; it takes the disk size from the first sector (hence VitaShell's exFAT patch). Full control is possible through `SceUdcd` (custom USB device class drivers exist: udcd-uvc webcam, vitastick gamepad).

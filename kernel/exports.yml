@@ -1,0 +1,15 @@
+VitaDriveKernel:
+  attributes: 0
+  version:
+    major: 0
+    minor: 1
+  main:
+    start: module_start
+    stop: module_stop
+  libraries:
+    VitaDriveKernel:
+      syscall: true
+      functions:
+        - vitadriveSetMode
+        - vitadriveGetLog
+        - vitadriveGetStats
