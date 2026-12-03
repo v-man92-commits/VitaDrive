@@ -28,12 +28,20 @@ vita-make-fself -c "$B/vitadrive_user.velf" "$B/vitadrive_user.suprx"
 mkdir -p "$B/ustubs"
 vita-elf-export u "$B/vitadrive_user.elf" user/exports.yml "$B/ustubs/VitaDriveUser.yml"
 vita-libs-gen "$B/ustubs/VitaDriveUser.yml" "$B/ustubs"
-make -s -C "$B/ustubs" ARCH="$VITASDK/bin/arm-vita-eabi" >/dev/null
+# The app finds the bridge's functions by NID at run time (see app/main.c)
+python3 - "$B/ustubs/VitaDriveUser.yml" > "$B/vd_nids.h" <<'PY'
+import re, sys
+t = open(sys.argv[1]).read()
+lib = re.search(r'VitaDriveUser:\s*\n\s*nid: (0x[0-9a-fA-F]+)\s*\n\s*kernel', t).group(1)
+print('#define VD_USER_LIB_NID ' + lib)
+for name, nid in re.findall(r'(vd\w+): (0x[0-9a-fA-F]+)', t):
+    print('#define NID_%s %s' % (name, nid))
+PY
 
 echo "== app"
 arm-vita-eabi-gcc $CFLAGS -ffreestanding -nostdlib -Wl,-q -Wl,-e,_start \
-    app/main.c app/imageinfo.c app/font.c -L"$B/ustubs" \
-    -lVitaDriveUser_stub_weak -ltaihen_stub -lSceLibKernel_stub -lSceDisplay_stub -lSceCtrl_stub \
+    -I"$B" app/main.c app/imageinfo.c app/font.c \
+    -ltaihen_stub -lSceLibKernel_stub -lSceDisplay_stub -lSceCtrl_stub \
     -lSceSysmem_stub -lSceIofilemgr_stub -lSceAppMgr_stub -lSceUsbstorVStorDriver_stub \
     -lSceMtpIfDriver_stub -lSceProcessmgr_stub -lSceKernelThreadMgr_stub -lgcc -o "$B/vitadrive.elf"
 vita-elf-create "$B/vitadrive.elf" "$B/vitadrive.velf"

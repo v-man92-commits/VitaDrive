@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-03 18:20)
+# VitaDrive: next steps (updated 2026-12-03 18:30)
 
 ## Where things stand
 
@@ -41,6 +41,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-03 18:30:** Your 18:15 crash (mounting an ISO): same place, address 0, now in the call to the bridge module. Linking to the bridge weakly (VitaShell's method) didn't get resolved after the bridge loaded. The app now looks the bridge's three functions up by NID with taiGetModuleExportFunc after loading it, and shows an error instead of crashing if they aren't found.
 
 * **2026-12-03 18:20:** Your 18:10 test: "Kernel helper didn't load: 8002D013" = MODULEMGR_OLD_LIB: the helper was still loaded from the run that crashed (a crash leaves kernel modules loaded until reboot). The app now detects this and uses the already-loaded helper. Also fixed the flickering list: the screen is now double-buffered (it was redrawn into the buffer on display).
 
