@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 08:25)
+# VitaDrive: next steps (updated 2026-12-04 10:55)
 
 ## Where things stand
 
@@ -13,13 +13,15 @@
 
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
-## To do now (you): test build 04Dec (web UI, speed, CD-Text)
-1. **Speed:** copy the same big file as before with TeraCopy (was 2.0 MB/s). Note copying *from* the image and *to* it separately if you can; the screen now also shows the read speed (KB/s) while mounted.
-2. **CD-Text:** mount the BIN/CUE again. The status line now says either "CD-Text: N packs" or "No CD-Text (...)". Which player did you check titles in? (Windows Explorer never shows CD-Text; foobar2000, VLC or Exact Audio Copy do.) Does the DS show titles for the same disc?
-3. **Web UI:** connect the Vita to WiFi, start VitaDrive. Top of the screen: "Web UI: http://192.168.x.x PIN nnnn" (or ":8080" after the address). Open it on your phone, enter the PIN; try Details, mount/unmount, create a small image (progress on the Vita), delete it. Screenshots of anything wrong.
+## To do now (you): test build 04Dec-10xx
+1. **Image creation:** create an image (web or later on the Vita). When done, the status line says e.g. "Created TEST.img in 0.8 s (quick)" or "(zero-filled)". Send that line and the size you made.
+2. **CD-Text:** mount the BIN/CUE, open it in a player that reads CD-Text (foobar2000, VLC, Exact Audio Copy; Windows Explorer and Media Player never show it), then press SELECT and send `ux0:data/VitaDrive/log.txt`, plus the status line from mounting ("CD-Text: N packs" or "No CD-Text..."). Which player did you use, and which disc (does it have a .cdt file)?
+3. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
 4. **Original Xbox** with a FATX image (✕) when you get to it.
 
 ## Done: stage 2 checks
+- ✅ Web UI works well (04 Dec 10:41).
+- Image creation slow (10:41): see change log. CD-Text still not shown (10:41, player not known yet).
 - ✅ Eject on the PC, then ✕ to reinsert (04 Dec 08:02).
 - Speed: 2.0 MB/s in TeraCopy (build 04Dec-0754): too slow, see change log.
 - CD-Text titles didn't show (build 04Dec-0754), see change log.
@@ -67,6 +69,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 10:55:** **Image creation:** it wrote zeros over the whole image, 1 MB per screen frame, so it ran at below the memory card's write speed (a few GB took minutes). Now it runs in its own thread and first tries the quick way: set the full size in one step, then blank only the first and last MB (partition tables / boot sectors; the PC formats the rest, as with any new disk). If the Vita refuses that, it falls back to writing zeros (at full card speed now). The status line reports the time and which way was used. **CD-Text:** the drive side passes its host test (READ TOC returns the packs), so the question is whether the Vita build gets the text and whether the PC asks for it. The log now records the CD-Text size when a disc mounts ("disc: N tracks, CD-Text X bytes") and every CD-Text request from the PC ("READ TOC CD-Text requested"), even after the 400-event trace limit.
 
 * **2026-12-04 08:25:** **Web UI** (DSPicoDrive's page and API code, vendored unchanged except "DS" → "Vita" wording and no "share whole SD card" button), on the Vita's network library (BSD socket calls mapped to sceNet, select() done with sceNet's epoll), with a bridge to the app so web actions use the same code as the buttons. Port 80, falling back to 8080. New images are written in 1 MB steps per frame so the app and page keep responding (○ cancels). L turns the web UI on/off. Host test: the real web code + VitaDrive's bridge driven like a browser (21 checks). **Speed:** the drive moved data in 8 KB USB requests, each a round trip through the Vita's USB stack and a file read: now 32 KB per request (fewer, bigger transfers); host test covers a 100-sector read across several of them. **CD-Text:** VitaDrive (like DSPicoDrive) only used a `.cdt` file; most rips only have TITLE/PERFORMER lines in the cue, so those are now turned into CD-Text (album + track titles and performers, with the size-info packs readers expect). Host test checks the packs' CRCs, the album title, and READ TOC returning them.
 

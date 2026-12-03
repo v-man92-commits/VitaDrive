@@ -1,6 +1,7 @@
 #include "common.h"
 #include "vd_mount.h"
 #include "ImageDisk.h"
+#include "vd_log.h"
 
 static mount_extent_t sExtents[VD_MAX_FILES];
 static mount_ipc_cmd_t sCmd;
@@ -45,6 +46,7 @@ u32 vdmount_mount(VdFile* files, int count, const VdMountRequest* req)
         memcpy(sCdText, req->cdText, textLen);
         sLayout.cdText = textLen ? sCdText : nullptr;
         sLayout.cdTextLength = textLen;
+        vdlog("disc: %u tracks, CD-Text %u bytes", (unsigned)sLayout.trackCount, (unsigned)textLen);
         sCmd.cdLayout = &sLayout;
     }
     u32 r = imageDisk_mount(&sCmd);

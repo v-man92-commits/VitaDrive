@@ -36,3 +36,17 @@ static int hostPread(int fd, void* b, uint32_t len, uint64_t off) { return (int)
 static int hostPwrite(int fd, const void* b, uint32_t len, uint64_t off) { return (int)pwrite(fd, b, len, (off_t)off); }
 extern const VdFileIo gHostIo;
 const VdFileIo gHostIo = { hostPread, hostPwrite };
+
+// kernel log (msc/vd_log.h): printed when VD_TEST_LOG is set
+#include <stdarg.h>
+#include <stdlib.h>
+extern "C" void vdlog(const char* fmt, ...)
+{
+    if (!getenv("VD_TEST_LOG"))
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf("\n");
+}

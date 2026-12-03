@@ -604,6 +604,9 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
                 sLastOp = sOutBounce[15];
                 TRACE("  SCSI op %02x, host wants %u bytes", sOutBounce[15],
                       sOutBounce[8] | (sOutBounce[9] << 8) | (sOutBounce[10] << 16) | ((unsigned)sOutBounce[11] << 24));
+                // CD-Text requests are always logged (they come long after the trace limit)
+                if (sOutBounce[15] == 0x43 && (sOutBounce[17] & 0x0F) == 5)
+                    vdlog("READ TOC CD-Text requested, host wants %u bytes", (sOutBounce[22] << 8) | sOutBounce[23]);
             }
             mscd_xfer_cb(0, EP_OUT, XFER_RESULT_SUCCESS, (uint32_t)len);
         }

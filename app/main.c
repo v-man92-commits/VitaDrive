@@ -658,50 +658,133 @@ static void unmountAny(int force)
         unmountBuiltin();
 }
 
-// ---- creating images (a chunk per frame, so the app and the web UI keep going) ---
+// ---- creating images --------------------------------------------------------------
+// Done in a thread, so the app and the web UI keep going. First the quick way:
+// set the file's full size in one step (a seek past the end and one byte), then
+// blank just the first and last MB, where partition tables and boot sectors
+// live (the PC formats the rest). Writing zeros over the whole image (the old
+// way, ~card write speed) is only the fallback if extending fails.
 static SceUID sCreateFd = -1;
 static char sCreateName[NAME_LEN];
-static uint64_t sCreateDone, sCreateTotal;
+static volatile uint64_t sCreateDone;
+static uint64_t sCreateTotal;
+static volatile int sCreateState;     // 0 running, 1 done, -1 failed
+static volatile int sCreateCancel, sCreateResult, sCreateQuick;
+static volatile uint32_t sCreateMs;
+static SceUID sCreateThread = -1;
+static uint64_t sCreateStart;
 static char sZeros[1024 * 1024];
 
-static void createStep(void)
+static int writeZeros(SceUID fd, uint64_t at, uint64_t len, int progress)
 {
-    if (sCreateFd < 0)
-        return;
-    uint64_t left = sCreateTotal - sCreateDone;
-    unsigned n = left > sizeof(sZeros) ? sizeof(sZeros) : (unsigned)left;
-    int w = sceIoWrite(sCreateFd, sZeros, n);
-    if (w != (int)n)
+    if (sceIoLseek(fd, (SceOff)at, SCE_SEEK_SET) < 0)
+        return -1;
+    while (len && !sCreateCancel)
     {
-        sceIoClose(sCreateFd);
-        sCreateFd = -1;
-        char p[NAME_LEN + 16];
-        fmt(p, sizeof(p), IMAGE_DIR "/%s", sCreateName);
-        sceIoRemove(p);
-        status("Creating %s failed (%08X): removed", sCreateName, w);
-        return;
+        unsigned n = len > sizeof(sZeros) ? sizeof(sZeros) : (unsigned)len;
+        int w = sceIoWrite(fd, sZeros, n);
+        if (w != (int)n)
+        {
+            sCreateResult = w;
+            return -1;
+        }
+        len -= n;
+        if (progress)
+            sCreateDone += n;
     }
-    sCreateDone += n;
-    if (sCreateDone >= sCreateTotal)
+    return sCreateCancel ? -1 : 0;
+}
+
+static int createThread(SceSize args, void* argp)
+{
+    (void)args; (void)argp;
+    SceUID fd = sCreateFd;
+    uint64_t total = sCreateTotal;
+    uint64_t t0 = sceKernelGetProcessTimeWide();
+    int ok = 0;
+    // quick: full size in one step
+    char z = 0;
+    if (sceIoLseek(fd, (SceOff)(total - 1), SCE_SEEK_SET) == (SceOff)(total - 1) && sceIoWrite(fd, &z, 1) == 1)
     {
-        sceIoClose(sCreateFd);
-        sCreateFd = -1;
-        status("Created %s", sCreateName);
+        sCreateQuick = 1;
+        sCreateMs = (uint32_t)((sceKernelGetProcessTimeWide() - t0) / 1000);
+        uint64_t edge = total < 2 * sizeof(sZeros) ? total : sizeof(sZeros);
+        ok = writeZeros(fd, 0, edge, 0) == 0 && (total <= edge || writeZeros(fd, total - edge, edge, 0) == 0);
+        sCreateDone = total;
+    }
+    else if (!sCreateCancel)
+    {
+        sCreateQuick = 0;   // fallback: zeros all the way
+        ok = writeZeros(fd, 0, total, 1) == 0;
+    }
+    sCreateMs = (uint32_t)((sceKernelGetProcessTimeWide() - t0) / 1000);
+    sCreateState = ok ? 1 : -1;
+    return sceKernelExitDeleteThread(0);
+}
+
+static void createFinish(int cancelled)
+{
+    if (sCreateThread >= 0)
+    {
+        sceKernelWaitThreadEnd(sCreateThread, NULL, NULL);
+        sCreateThread = -1;
+    }
+    sceIoClose(sCreateFd);
+    sCreateFd = -1;
+    char p[NAME_LEN + 16];
+    fmt(p, sizeof(p), IMAGE_DIR "/%s", sCreateName);
+    if (cancelled || sCreateState < 0)
+    {
+        sceIoRemove(p);
+        if (cancelled)
+            status("Cancelled creating %s", sCreateName);
+        else
+            status("Creating %s failed (%08X): removed", sCreateName, sCreateResult);
+    }
+    else
+    {
+        status("Created %s in %u.%u s (%s)", sCreateName, (unsigned)(sCreateMs / 1000), (unsigned)(sCreateMs % 1000 / 100),
+               sCreateQuick ? "quick" : "zero-filled");
         if (!sMounted && !sMscMounted)
             scanImages();
     }
+}
+
+/// Starts creating (file already open). 0 or an error code.
+static int createBegin(void)
+{
+    sCreateDone = 0;
+    sCreateState = 0;
+    sCreateCancel = 0;
+    sCreateResult = 0;
+    sCreateQuick = 0;
+    sCreateStart = sceKernelGetProcessTimeWide();
+    SceUID t = sceKernelCreateThread("vitadrive_create", createThread, 0x10000100, 0x4000, 0, 0, NULL);
+    if (t < 0)
+        return t;
+    sCreateThread = t;
+    int r = sceKernelStartThread(t, 0, NULL);
+    if (r < 0)
+    {
+        sceKernelDeleteThread(t);
+        sCreateThread = -1;
+        return r;
+    }
+    return 0;
+}
+
+static void createStep(void)
+{
+    if (sCreateFd >= 0 && sCreateState != 0)
+        createFinish(0);
 }
 
 static void createCancel(void)
 {
     if (sCreateFd < 0)
         return;
-    sceIoClose(sCreateFd);
-    sCreateFd = -1;
-    char p[NAME_LEN + 16];
-    fmt(p, sizeof(p), IMAGE_DIR "/%s", sCreateName);
-    sceIoRemove(p);
-    status("Cancelled creating %s", sCreateName);
+    sCreateCancel = 1;
+    createFinish(1);
 }
 
 static uint64_t freeBytes(void)
@@ -905,8 +988,16 @@ int vdapp_create(const char* name, uint32_t mib, char* msg, int msgLen)
     }
     sCreateFd = f;
     fmt(sCreateName, sizeof(sCreateName), "%s", file);
-    sCreateDone = 0;
     sCreateTotal = (uint64_t)mib * 1024 * 1024;
+    int tr = createBegin();
+    if (tr < 0)
+    {
+        sceIoClose(f);
+        sCreateFd = -1;
+        sceIoRemove(p);
+        fmt(msg, msgLen, "Can't start creating %s (%08X).", file, tr);
+        return -1;
+    }
     status("Creating %s (%u MB)...", file, (unsigned)mib);
     fmt(msg, msgLen, "Creating %s: progress on the Vita screen, it appears here when done.", file);
     return 0;
@@ -1017,7 +1108,9 @@ static void draw(void)
         textf(1, r + 1, GREEN, "as %s. Don't suspend the Vita.", sMountedAs);
     }
     else if (sCreateFd >= 0)
-        textf(1, r, YELLOW, "Creating %.40s: %u%%  (O: cancel)", sCreateName, (unsigned)(sCreateDone * 100 / (sCreateTotal ? sCreateTotal : 1)));
+        textf(1, r, YELLOW, "Creating %.36s: %u%%, %u s  (O: cancel)", sCreateName,
+              (unsigned)(sCreateDone * 100 / (sCreateTotal ? sCreateTotal : 1)),
+              (unsigned)((sceKernelGetProcessTimeWide() - sCreateStart) / 1000000));
     else
         text(1, r, GREY, "Nothing mounted");
     if (vdweb_running())
