@@ -77,15 +77,28 @@ for name, nid in re.findall(r'(vdm\w+): (0x[0-9a-fA-F]+)', t):
 PY
 
 echo "== app"
-for f in app/cue_glue.cpp $T/dspicodrive/CueSheet.cpp; do
+WEB=$T/dspicodrive/web
+WEB_INC="-Iapp/shim -Iapp -I$WEB $MSC_INC"
+APP_OBJS=""
+for f in app/cue_glue.cpp app/cue_cdtext.cpp $T/dspicodrive/CueSheet.cpp \
+         app/web_bridge.cpp $WEB/webServer.cpp $WEB/webApp.cpp $WEB/webPage.cpp; do
+    o="$B/app_$(basename "${f%.cpp}").o"
     arm-vita-eabi-g++ -O2 -Wall -std=gnu++17 -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics \
-        -fno-use-cxa-atexit $MSC_INC -c "$f" -o "$B/$(basename "${f%.cpp}").o"
+        -fno-use-cxa-atexit '-DWEBAPP_HW_ENTROPY()=vd_entropy()' -DWEBAPP_PORT=vd_webPort -include app/vd_webcfg.h \
+        $WEB_INC -c "$f" -o "$o"
+    APP_OBJS="$APP_OBJS $o"
+done
+for f in $WEB/httputil.c app/vd_net.c; do
+    o="$B/app_$(basename "${f%.c}").o"
+    arm-vita-eabi-gcc $CFLAGS -ffreestanding $WEB_INC -c "$f" -o "$o"
+    APP_OBJS="$APP_OBJS $o"
 done
 arm-vita-eabi-gcc $CFLAGS -ffreestanding -nostdlib -Wl,-q -Wl,-e,_start -DBUILD_ID="\"$BUILD_ID\"" \
-    -I"$B" $MSC_INC app/main.c app/imageinfo.c app/font.c app/minilibc.c "$B/cue_glue.o" "$B/CueSheet.o" \
+    -I"$B" -I$WEB $MSC_INC app/main.c app/imageinfo.c app/font.c app/minilibc.c $APP_OBJS \
     -ltaihen_stub -lSceLibKernel_stub -lSceDisplay_stub -lSceCtrl_stub \
     -lSceSysmem_stub -lSceIofilemgr_stub -lSceAppMgr_stub -lSceUsbstorVStorDriver_stub \
-    -lSceMtpIfDriver_stub -lSceShellSvc_stub -lSceProcessmgr_stub -lSceKernelThreadMgr_stub -lgcc -o "$B/vitadrive.elf"
+    -lSceMtpIfDriver_stub -lSceShellSvc_stub -lSceProcessmgr_stub -lSceKernelThreadMgr_stub \
+    -lSceNet_stub -lSceNetCtl_stub -lSceSysmodule_stub -lgcc -o "$B/vitadrive.elf"
 vita-elf-create "$B/vitadrive.elf" "$B/vitadrive.velf"
 vita-make-fself -c "$B/vitadrive.velf" "$B/eboot.bin"   # unsafe: it loads a kernel module
 vita-mksfoex -s TITLE_ID=VITADRIVE -d ATTRIBUTE2=12 "VitaDrive" "$B/param.sfo"

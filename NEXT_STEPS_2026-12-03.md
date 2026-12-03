@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 08:05)
+# VitaDrive: next steps (updated 2026-12-04 08:25)
 
 ## Where things stand
 
@@ -13,10 +13,16 @@
 
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
-## To do now (you): remaining stage 2 checks
-1. **Original Xbox** with a FATX image (✕).
-2. **BIN/CUE audio**: do the audio tracks play / rip (CD-Text titles shown)?
-3. **Eject on the PC, then ✕ to reinsert**; speed of a big copy (MB/s shown by Windows).
+## To do now (you): test build 04Dec (web UI, speed, CD-Text)
+1. **Speed:** copy the same big file as before with TeraCopy (was 2.0 MB/s). Note copying *from* the image and *to* it separately if you can; the screen now also shows the read speed (KB/s) while mounted.
+2. **CD-Text:** mount the BIN/CUE again. The status line now says either "CD-Text: N packs" or "No CD-Text (...)". Which player did you check titles in? (Windows Explorer never shows CD-Text; foobar2000, VLC or Exact Audio Copy do.) Does the DS show titles for the same disc?
+3. **Web UI:** connect the Vita to WiFi, start VitaDrive. Top of the screen: "Web UI: http://192.168.x.x PIN nnnn" (or ":8080" after the address). Open it on your phone, enter the PIN; try Details, mount/unmount, create a small image (progress on the Vita), delete it. Screenshots of anything wrong.
+4. **Original Xbox** with a FATX image (✕) when you get to it.
+
+## Done: stage 2 checks
+- ✅ Eject on the PC, then ✕ to reinsert (04 Dec 08:02).
+- Speed: 2.0 MB/s in TeraCopy (build 04Dec-0754): too slow, see change log.
+- CD-Text titles didn't show (build 04Dec-0754), see change log.
 
 ## Earlier stage 2 test list
 
@@ -61,6 +67,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 08:25:** **Web UI** (DSPicoDrive's page and API code, vendored unchanged except "DS" → "Vita" wording and no "share whole SD card" button), on the Vita's network library (BSD socket calls mapped to sceNet, select() done with sceNet's epoll), with a bridge to the app so web actions use the same code as the buttons. Port 80, falling back to 8080. New images are written in 1 MB steps per frame so the app and page keep responding (○ cancels). L turns the web UI on/off. Host test: the real web code + VitaDrive's bridge driven like a browser (21 checks). **Speed:** the drive moved data in 8 KB USB requests, each a round trip through the Vita's USB stack and a file read: now 32 KB per request (fewer, bigger transfers); host test covers a 100-sector read across several of them. **CD-Text:** VitaDrive (like DSPicoDrive) only used a `.cdt` file; most rips only have TITLE/PERFORMER lines in the cue, so those are now turned into CD-Text (album + track titles and performers, with the size-info packs readers expect). Host test checks the packs' CRCs, the album title, and READ TOC returning them.
 
 * **2026-12-04 08:05:** Your test (build 04Dec-0754): ✅ **everything works**: the BIN/CUE and the ISO appear as CD/DVD drives (Windows went through its whole CD/DVD start-up: GET CONFIGURATION, READ DISC STRUCTURE, READ TOC, reads), and the FATX image as a disk (11816 sectors read). REPORT KEY (DVD copy protection) is refused as on any drive without CSS and Windows carries on. Two READ(10)s on the BIN/CUE failed (likely Windows probing the audio area, where data reads fail on real drives too) - to look at if anything misbehaves.
 

@@ -16,6 +16,7 @@
 #include <psp2/io/fcntl.h>
 #include <psp2/io/dirent.h>
 #include <psp2/io/stat.h>
+#include <psp2/io/devctl.h>
 #include <psp2/appmgr.h>
 #include <psp2/shellutil.h>
 #include <psp2/usbstorvstor.h>
@@ -30,6 +31,8 @@
 #include "vd_nids2.h"  // (the USB drive bridge)
 #include "../msc/vd_msc_api.h"
 #include "cue_glue.h"
+#include "vd_app.h"
+#include "vd_net.h"
 #include <psp2/kernel/modulemgr.h>
 
 int sceMtpIfStopDriver(int flags);
@@ -472,6 +475,7 @@ static VdMscStatus sMscStatus;
 static int sMscStatusOk;
 static char sMscName[NAME_LEN];
 static const char* sMscAs = "";
+static int sMscReadOnly, sMscCd;
 static int sUnmountArmed;           // second O press needed (host didn't eject)
 static VdMscMountArgs sMscArgs;
 static int (*vdmMount)(const VdMscMountArgs*);
@@ -575,8 +579,9 @@ static void writeMscLog(SceUID f)
         sceIoWrite(f, buf, n);
 }
 
-/// asCd: present it as a CD/DVD drive (ISO / BIN/CUE); otherwise a disk.
-static void mountMsc(const Image* im, int asCd)
+/// asCd: present it as a CD/DVD drive (ISO / BIN/CUE); otherwise a disk
+/// (read-only if readOnly).
+static void mountMsc(const Image* im, int asCd, int readOnly)
 {
     if (sMounted || sMscMounted)
     {
@@ -595,13 +600,17 @@ static void mountMsc(const Image* im, int asCd)
             return;
         }
         asCd = 1;
+        if (sMscArgs.req.cdTextLength)
+            status("CD-Text: %u packs", (unsigned)(sMscArgs.req.cdTextLength / 18));
+        else
+            status("No CD-Text (no CDTEXTFILE or TITLE lines in the cue)");
     }
     else
     {
         sMscArgs.fileCount = 1;
         fmt(sMscArgs.paths[0], VD_PATH_LEN, IMAGE_DIR "/%s", im->name);
         sMscArgs.req.media = asCd ? MOUNT_MEDIA_CDROM : MOUNT_MEDIA_DISK;
-        sMscArgs.req.readOnly = asCd;
+        sMscArgs.req.readOnly = asCd || readOnly;
     }
     sceAppMgrDestroyOtherApp();
     int r = vdmMount(&sMscArgs);
@@ -616,7 +625,9 @@ static void mountMsc(const Image* im, int asCd)
     sUnmountArmed = 0;
     sceShellUtilLock(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN);
     fmt(sMscName, sizeof(sMscName), "%s", im->name);
-    sMscAs = im->isCue ? "CD drive (BIN/CUE)" : asCd ? (im->size > 360000ull * 2048 ? "DVD drive" : "CD drive") : "USB disk";
+    sMscAs = im->isCue ? "CD drive (BIN/CUE)" : asCd ? (im->size > 360000ull * 2048 ? "DVD drive" : "CD drive") : readOnly ? "read-only USB disk" : "USB disk";
+    sMscReadOnly = asCd || readOnly;
+    sMscCd = asCd;
     status("Mounted %s as %s (VitaDrive driver)", im->name, sMscAs);
 }
 
@@ -645,6 +656,322 @@ static void unmountAny(int force)
         unmountMsc(force);
     else
         unmountBuiltin();
+}
+
+// ---- creating images (a chunk per frame, so the app and the web UI keep going) ---
+static SceUID sCreateFd = -1;
+static char sCreateName[NAME_LEN];
+static uint64_t sCreateDone, sCreateTotal;
+static char sZeros[1024 * 1024];
+
+static void createStep(void)
+{
+    if (sCreateFd < 0)
+        return;
+    uint64_t left = sCreateTotal - sCreateDone;
+    unsigned n = left > sizeof(sZeros) ? sizeof(sZeros) : (unsigned)left;
+    int w = sceIoWrite(sCreateFd, sZeros, n);
+    if (w != (int)n)
+    {
+        sceIoClose(sCreateFd);
+        sCreateFd = -1;
+        char p[NAME_LEN + 16];
+        fmt(p, sizeof(p), IMAGE_DIR "/%s", sCreateName);
+        sceIoRemove(p);
+        status("Creating %s failed (%08X): removed", sCreateName, w);
+        return;
+    }
+    sCreateDone += n;
+    if (sCreateDone >= sCreateTotal)
+    {
+        sceIoClose(sCreateFd);
+        sCreateFd = -1;
+        status("Created %s", sCreateName);
+        if (!sMounted && !sMscMounted)
+            scanImages();
+    }
+}
+
+static void createCancel(void)
+{
+    if (sCreateFd < 0)
+        return;
+    sceIoClose(sCreateFd);
+    sCreateFd = -1;
+    char p[NAME_LEN + 16];
+    fmt(p, sizeof(p), IMAGE_DIR "/%s", sCreateName);
+    sceIoRemove(p);
+    status("Cancelled creating %s", sCreateName);
+}
+
+static uint64_t freeBytes(void)
+{
+    SceIoDevInfo info;   // as VitaShell reads it
+    memset(&info, 0, sizeof(info));
+    if (sceIoDevctl("ux0:", 0x3001, NULL, 0, &info, sizeof(info)) < 0)
+        return 0;
+    return (uint64_t)info.free_size;
+}
+
+// ---- what the web UI uses (vd_app.h) ---------------------------------------------
+static uint32_t sReadKBs;
+#define FS_LIMIT_MIB (1024u * 1024u)   // exFAT: no practical per-file limit
+
+static const char* usbText(void)
+{
+    const VdMscStatus* st = &sMscStatus;
+    return !sMscStatusOk ? "?" : st->hostEjected ? "ejected by the host"
+         : st->usbConfigured ? (st->usbHighSpeed ? "host connected (high speed)" : "host connected (full speed)")
+         : st->usbConnected ? "waiting for the host" : "USB not started";
+}
+
+/// The PC read or wrote in the last second.
+static int hostBusy(void)
+{
+    return sMscStatusOk && !sMscStatus.hostEjected && sMscStatus.ticks - sMscStatus.lastIoTick < 10 && sMscStatus.lastIoTick;
+}
+
+static int safeToUnmount(void)
+{
+    return sMscStatusOk && (sMscStatus.hostEjected || !sMscStatus.writesSinceSync) && !hostBusy();
+}
+
+static int msgOut(int ok, char* msg, int msgLen)
+{
+    fmt(msg, msgLen, "%s", sStatusCount ? sStatus[sStatusCount - 1] : "");
+    return ok ? 0 : -1;
+}
+
+static int fail(char* msg, int msgLen, const char* text)
+{
+    fmt(msg, msgLen, "%s", text);
+    return -1;
+}
+
+int vdapp_imageCount(void) { return sImageCount; }
+
+int vdapp_image(int index, VdAppImage* out)
+{
+    if (index < 0 || index >= sImageCount)
+        return 0;
+    const Image* im = &sImages[index];
+    out->name = im->name;
+    out->size = im->size;
+    out->kind = im->info.name;
+    out->detail = "";
+    out->isCue = im->isCue;
+    out->isDisc = im->info.kind == VD_KIND_DISC;
+    out->mounted = (sMscMounted && !strcmp(sMscName, im->name)) || (sMounted && !strcmp(sMountedName, im->name));
+    return 1;
+}
+
+int vdapp_find(const char* name)
+{
+    for (int i = 0; i < sImageCount; i++)
+        if (!strcmp(sImages[i].name, name))
+            return i;
+    return -1;
+}
+
+void vdapp_status(VdAppStatus* out)
+{
+    memset(out, 0, sizeof(*out));
+    out->mounted = sMscMounted || sMounted;
+    out->name = sMscMounted ? sMscName : sMounted ? sMountedName : "";
+    out->usb = sMscMounted ? usbText() : sMounted ? "built-in driver" : "";
+    out->readOnly = sMscMounted && sMscReadOnly;
+    out->cd = sMscMounted && sMscCd;
+    out->hostEjected = sMscMounted && sMscStatusOk && sMscStatus.hostEjected;
+    out->safe = sMscMounted ? safeToUnmount() : 1;
+    out->busy = sMscMounted && hostBusy();
+    out->readKBs = sMscMounted ? sReadKBs : 0;
+    uint64_t mib = freeBytes() / (1024 * 1024);
+    mib = mib > 1 ? mib - 1 : 0;   // leave a little room
+    out->maxMiB = mib > FS_LIMIT_MIB ? FS_LIMIT_MIB : (uint32_t)mib;
+    out->fsLimitMiB = FS_LIMIT_MIB;
+}
+
+int vdapp_mount(const char* name, int mode, char* msg, int msgLen)
+{
+    if (sMounted || sMscMounted)
+        return fail(msg, msgLen, "Unmount the current image first.");
+    if (sCreateFd >= 0)
+        return fail(msg, msgLen, "Wait for the new image to be created.");
+    int i = vdapp_find(name);
+    if (i < 0)
+        return fail(msg, msgLen, "No such image.");
+    sCursor = i;
+    const Image* im = &sImages[i];
+    if (im->isCue && mode == VDAPP_MOUNT_RO)
+        return fail(msg, msgLen, "BIN/CUE images mount as a CD drive only.");
+    if (im->size < 512)
+        return fail(msg, msgLen, "File is too small to mount.");
+    int asCd = mode == VDAPP_MOUNT_DISC || (mode == VDAPP_MOUNT_AUTO && im->info.kind == VD_KIND_DISC);
+    if (asCd && !im->isCue && im->size < 64 * 1024)
+        return fail(msg, msgLen, "Too small for a CD/DVD image.");
+    mountMsc(im, asCd, mode == VDAPP_MOUNT_RO);
+    return msgOut(sMscMounted, msg, msgLen);
+}
+
+int vdapp_unmount(int force, char* msg, int msgLen)
+{
+    if (sMounted)
+    {
+        unmountBuiltin();
+        return msgOut(1, msg, msgLen);
+    }
+    if (!sMscMounted)
+        return fail(msg, msgLen, "Nothing is mounted.");
+    if (!force && !safeToUnmount())
+        return fail(msg, msgLen, hostBusy() ? "The PC is using the drive. Eject it there first."
+                                            : "Eject it on the PC first (or unmount anyway).");
+    unmountMsc(1);
+    return msgOut(!sMscMounted, msg, msgLen);
+}
+
+int vdapp_reinsert(char* msg, int msgLen)
+{
+    if (!sMscMounted || !sMscStatusOk || !sMscStatus.hostEjected)
+        return fail(msg, msgLen, "Nothing to reinsert.");
+    int r = vdmReload();
+    status("Reinsert: %08X", r);
+    return msgOut(r >= 0, msg, msgLen);
+}
+
+int vdapp_delete(const char* name, char* msg, int msgLen)
+{
+    if (sMounted || sMscMounted)
+        return fail(msg, msgLen, "Unmount the current image before deleting.");
+    if (sCreateFd >= 0)
+        return fail(msg, msgLen, "Wait for the new image to be created.");
+    int i = vdapp_find(name);
+    if (i < 0)
+        return fail(msg, msgLen, "No such image.");
+    char p[NAME_LEN + 16];
+    fmt(p, sizeof(p), IMAGE_DIR "/%s", name);
+    int r = sceIoRemove(p);
+    status(r < 0 ? "Deleting %s failed (%08X)" : "Deleted %s", name, r);
+    // (a BIN/CUE's .bin files are left: only the file named is deleted)
+    scanImages();
+    return msgOut(r >= 0, msg, msgLen);
+}
+
+int vdapp_create(const char* name, uint32_t mib, char* msg, int msgLen)
+{
+    if (sMounted || sMscMounted)
+        return fail(msg, msgLen, "Unmount the current image before creating one.");
+    if (sCreateFd >= 0)
+        return fail(msg, msgLen, "Another image is being created.");
+    // same rules as DSPicoDrive: letters, digits, '_' and '-', 1-16 long
+    char base[17];
+    unsigned len = slen(name);
+    if (len >= 4 && vd_nameCompare(name + len - 4, ".img") == 0)
+        len -= 4;
+    if (len == 0 || len > 16)
+        return fail(msg, msgLen, "Use a name of 1-16 characters.");
+    for (unsigned i = 0; i < len; i++)
+    {
+        char c = name[i];
+        if (c >= 'a' && c <= 'z')
+            c = c - 'a' + 'A';
+        if (c == ' ')
+            c = '_';
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+            return fail(msg, msgLen, "Names can use letters, digits, '_' and '-'.");
+        base[i] = c;
+    }
+    base[len] = 0;
+    VdAppStatus st;
+    vdapp_status(&st);
+    if (mib == 0 || mib > st.maxMiB)
+    {
+        fmt(msg, msgLen, "Size must be 1-%u MB with the free space on the memory card.", (unsigned)st.maxMiB);
+        return -1;
+    }
+    char file[NAME_LEN];
+    fmt(file, sizeof(file), "%s.img", base);
+    if (vdapp_find(file) >= 0)
+    {
+        fmt(msg, msgLen, "An image called %s already exists.", file);
+        return -1;
+    }
+    char p[NAME_LEN + 16];
+    fmt(p, sizeof(p), IMAGE_DIR "/%s", file);
+    SceUID f = sceIoOpen(p, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_EXCL, 0666);
+    if (f < 0)
+    {
+        fmt(msg, msgLen, "Can't create %s (%08X).", file, f);
+        return -1;
+    }
+    sCreateFd = f;
+    fmt(sCreateName, sizeof(sCreateName), "%s", file);
+    sCreateDone = 0;
+    sCreateTotal = (uint64_t)mib * 1024 * 1024;
+    status("Creating %s (%u MB)...", file, (unsigned)mib);
+    fmt(msg, msgLen, "Creating %s: progress on the Vita screen, it appears here when done.", file);
+    return 0;
+}
+
+int vdapp_rescan(char* msg, int msgLen)
+{
+    if (sMounted || sMscMounted)
+        return fail(msg, msgLen, "Unmount first.");
+    scanImages();
+    fmt(msg, msgLen, "%d image%s", sImageCount, sImageCount == 1 ? "" : "s");
+    return 0;
+}
+
+// ---- web UI on/off --------------------------------------------------------------
+static int sWebWanted = 1;      // L toggles
+static int sNetErr;
+static char sIp[20];
+static unsigned sFrame;
+
+extern int vd_webPort;
+static const char* webPortText(void) { return vd_webPort == 80 ? "" : ":8080"; }
+
+static void webTick(void)
+{
+    if (sWebWanted && !vdweb_running() && sFrame % 120 == 0)
+    {
+        if (!sNetErr)
+        {
+            int r = vdnet_init();
+            if (r < 0)
+            {
+                sNetErr = r;
+                status("Network didn't start: %08X", r);
+            }
+        }
+        if (!sNetErr && vdnet_connected(sIp, sizeof(sIp)))
+        {
+            vd_webPort = 80;
+            int ok = vdweb_start(sFrame);
+            if (!ok)
+            {
+                vd_webPort = 8080;   // in case apps can't listen on port 80
+                ok = vdweb_start(sFrame);
+            }
+            if (ok)
+                status("Web UI: http://%s%s  PIN %s", sIp, webPortText(), vdweb_pin());
+            else
+            {
+                status("Web UI didn't start (ports 80 and 8080)");
+                sWebWanted = 0;
+            }
+        }
+    }
+    if (vdweb_running())
+    {
+        // WiFi dropped: stop, and start again when it's back
+        if (sFrame % 120 == 60 && !vdnet_connected(sIp, sizeof(sIp)))
+        {
+            vdweb_stop();
+            status("WiFi lost: web UI stopped");
+        }
+        else
+            vdweb_poll(sFrame);
+    }
 }
 
 // ---- UI --------------------------------------------------------------------
@@ -678,27 +1005,30 @@ static void draw(void)
     {
         const VdMscStatus* st = &sMscStatus;
         textf(1, r, GREEN, "MOUNTED: %.40s", sMscName);
-        const char* usb = !sMscStatusOk ? "?" : st->hostEjected ? "ejected by the host (X: reinsert)"
-                        : st->usbConfigured ? (st->usbHighSpeed ? "host connected (high speed)" : "host connected (full speed)")
-                        : st->usbConnected ? "waiting for the host" : "USB not started";
-        textf(1, r + 1, GREEN, "as %s: %s", sMscAs, usb);
+        textf(1, r + 1, GREEN, "as %s: %s%s", sMscAs, usbText(), st->hostEjected ? " (X: reinsert)" : "");
         char rd[16], wr[16];
         vd_formatSize(rd, sizeof(rd), (uint64_t)st->sectorsRead * 512);
         vd_formatSize(wr, sizeof(wr), (uint64_t)st->sectorsWritten * 512);
-        textf(1, r + 2, st->ioErrors || st->scsiRefused ? YELLOW : GREY, "read %s  written %s  errors %u  refused %u", rd, wr, st->ioErrors, st->scsiRefused);
+        textf(1, r + 2, st->ioErrors || st->scsiRefused ? YELLOW : GREY, "read %s  written %s  %u KB/s  errors %u  refused %u", rd, wr, (unsigned)sReadKBs, st->ioErrors, st->scsiRefused);
     }
     else if (sMounted)
     {
         textf(1, r, GREEN, "MOUNTED: %.40s", sMountedName);
         textf(1, r + 1, GREEN, "as %s. Don't suspend the Vita.", sMountedAs);
     }
+    else if (sCreateFd >= 0)
+        textf(1, r, YELLOW, "Creating %.40s: %u%%  (O: cancel)", sCreateName, (unsigned)(sCreateDone * 100 / (sCreateTotal ? sCreateTotal : 1)));
     else
         text(1, r, GREY, "Nothing mounted");
+    if (vdweb_running())
+        textf(1, 2, CYAN, "Web UI: http://%s%s   PIN %s", sIp, webPortText(), vdweb_pin());
+    else
+        text(1, 2, GREY, sWebWanted ? "Web UI: waiting for WiFi" : "Web UI: off (L: on)");
     int first = sStatusCount > STATUS_SHOW ? sStatusCount - STATUS_SHOW : 0;
     for (int i = first; i < sStatusCount; i++)
         text(1, r + 3 + i - first, WHITE, sStatus[i]);
     text(1, ROWS - 2, GREY, "X: mount  /\\: as CD/DVD  []: built-in driver  O: unmount");
-    text(1, ROWS - 1, GREY, "SELECT: save log  R: rescan  START: exit");
+    text(1, ROWS - 1, GREY, "SELECT: save log  R: rescan  L: web UI on/off  START: exit");
 }
 
 int main(void)
@@ -731,19 +1061,46 @@ int main(void)
             if (sMscMounted && sMscStatusOk && sMscStatus.hostEjected)
                 status("Reinsert: %08X", vdmReload());
             else if (sImageCount)   // VitaDrive driver: discs as CD/DVD, the rest as a disk
-                mountMsc(&sImages[sCursor], sImages[sCursor].info.kind == VD_KIND_DISC);
+                mountMsc(&sImages[sCursor], sImages[sCursor].info.kind == VD_KIND_DISC, 0);
         }
         if (down & SCE_CTRL_TRIANGLE && sImageCount)
-            mountMsc(&sImages[sCursor], 1);
+            mountMsc(&sImages[sCursor], 1, 0);
         if (down & SCE_CTRL_SQUARE && sImageCount)   // stage 1, for comparison
             mountBuiltin(&sImages[sCursor], 0, sImages[sCursor].info.kind != VD_KIND_FAT);
         if (down & SCE_CTRL_CIRCLE)
-            unmountAny(0);
+        {
+            if (sCreateFd >= 0)
+                createCancel();
+            else
+                unmountAny(0);
+        }
+        if (down & SCE_CTRL_LTRIGGER)
+        {
+            sWebWanted = !sWebWanted;
+            if (!sWebWanted && vdweb_running())
+            {
+                vdweb_stop();
+                status("Web UI off");
+            }
+            sFrame = 119;   // check WiFi on the next frame
+        }
         if (down & SCE_CTRL_SELECT)
             saveLog();
         if (down & SCE_CTRL_RTRIGGER && !sMounted && !sMscMounted)
             scanImages();
         sMscStatusOk = vdmGetStatus && vdmGetStatus(&sMscStatus) >= 0;
+        // read speed, once a second
+        static uint32_t lastSectors, lastTicks;
+        if (sMscStatusOk && sMscStatus.ticks - lastTicks >= 10)
+        {
+            uint32_t dt = sMscStatus.ticks - lastTicks;
+            sReadKBs = lastTicks ? (sMscStatus.sectorsRead - lastSectors) / 2 * 10 / dt : 0;
+            lastSectors = sMscStatus.sectorsRead;
+            lastTicks = sMscStatus.ticks;
+        }
+        createStep();
+        sFrame++;
+        webTick();
         if (down & SCE_CTRL_START)
             break;
         if (sMounted || sMscMounted)
@@ -752,6 +1109,10 @@ int main(void)
         draw();
         present();
     }
+    createCancel();
+    if (vdweb_running())
+        vdweb_stop();
+    vdnet_term();
     unmountMsc(1);
     unmountBuiltin();
     if (sMtpStopped)

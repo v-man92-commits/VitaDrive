@@ -22,10 +22,21 @@ drive, BIN/CUE discs with audio tracks and CD-Text, and proper eject.
 | ○ | unmount (press twice if the PC wrote and hasn't ejected) |
 | SELECT | save the log to `ux0:data/VitaDrive/log.txt` (also saved after every mount) |
 | R | rescan `ux0:images/` |
+| L | web UI on/off |
 | START | exit |
 
 BIN/CUE: put the `.cue` and its `.bin`/`.cdt` files in `ux0:images/`; the list
-shows the `.cue` only.
+shows the `.cue` only. CD-Text comes from the `.cdt` file (`CDTEXTFILE` line),
+or, if there is none, from the cue's `TITLE`/`PERFORMER` lines.
+
+### Web UI
+
+DSPicoDrive's web page, on the Vita: when the Vita is on WiFi, the screen shows
+`Web UI: http://<address>  PIN nnnn`. Open that address on a phone or PC on the
+same network and enter the PIN: list the images with their details, mount
+(auto / read-only / as CD/DVD), unmount, reinsert, create blank images and
+delete them. The PIN changes every time VitaDrive starts. It works only while
+VitaDrive is open (the Vita stops apps' WiFi when they're suspended).
 
 Stage 1 findings (the built-in driver): FAT16/FAT32 disk images work read/write;
 FATX works with VitaDrive's size fix (tested in FATXplorer); its CD-ROM mode
@@ -42,7 +53,8 @@ in taiHEN's config). Requirements: HENkaku/h-encore/Enso with taiHEN (3.60–3.7
    USB device API (`SceUdcd`, as used by udcd-uvc and vitastick). It would serve
    sectors itself, which allows BIN/CUE (audio and mixed-mode CDs), DVD
    emulation and exactly the behaviour DSPicoDrive has, reusing its SCSI/CD code.
-3. Then the DSPicoDrive feature set: create images, web/phone control, etc.
+3. Then the DSPicoDrive feature set: web/phone control (this build, testing),
+   image details and creation on the Vita's own screen.
 
 ## Building
 

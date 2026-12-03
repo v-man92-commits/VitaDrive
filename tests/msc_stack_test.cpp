@@ -13,6 +13,7 @@
 #include "device/dcd.h"
 #include "ImageDisk.h"
 #include "CueSheet.h"
+#include "../app/cue_cdtext.h"
 #include "vd_mount.h"
 
 int gFails, gPasses;
@@ -178,8 +179,10 @@ int main()
         auto bin1 = pattern(f1 * 2352, 5), bin2 = pattern(f2 * 2352 + 0, 6);
         bin2.resize(bin2.size());
         std::string p1 = writeFile("Game (Track 1).bin", bin1), p2 = writeFile("Game (Track 2).bin", bin2);
-        const char* cue = "FILE \"Game (Track 1).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
-                          "FILE \"Game (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n";
+        const char* cue = "PERFORMER \"Some Band\"\nTITLE \"An Album With A Long Name\"\n"
+                          "FILE \"Game (Track 1).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+                          "FILE \"Game (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n    TITLE \"Song Two\"\n    PERFORMER \"Some Band\"\n"
+                          "    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n";
         static CueSheet sheet;
         CHECK(cue_parse(cue, strlen(cue), sheet) == CueError::None, "cue parse");
         static VdMountRequest req; memset(&req, 0, sizeof req);
@@ -188,12 +191,28 @@ int main()
         CHECK(cue_buildLayout(sheet, sizes, req.layout, starts, total) == CueError::None, "layout");
         VdFile files[2] = { openFile(p1, false), openFile(p2, false) };
         req.media = MOUNT_MEDIA_CDROM; req.hasLayout = 1;
+        // CD-Text from the cue's TITLE/PERFORMER lines (app/cue_cdtext.cpp)
+        req.cdTextLength = cdTextFromCue(cue, req.cdText, sizeof(req.cdText));
+        CHECK(req.cdTextLength > 0 && req.cdTextLength % 18 == 0, "CD-Text built (%u bytes)", req.cdTextLength);
+        {
+            static u8 copy[CD_TEXT_MAX_BYTES], scratch[CD_TEXT_MAX_BYTES];
+            memcpy(copy, req.cdText, req.cdTextLength);
+            CHECK(cue_normalizeCdText(copy, req.cdTextLength, scratch) == req.cdTextLength, "CD-Text CRCs all valid");
+            char title[64];
+            cue_cdTextTitle(req.cdText, req.cdTextLength, title, sizeof title);
+            CHECK(!strcmp(title, "An Album With A Long Name"), "CD-Text album title '%s'", title);
+            u32 last = req.cdTextLength / 18 - 1;
+            CHECK(req.cdText[last * 18] == 0x8F && req.cdText[last * 18 + 2] == last, "size info packs last, sequence numbers run on");
+        }
         CHECK(vdmount_mount(files, 2, &req) == MOUNT_RESULT_OK, "mount bin/cue");
         CHECK(files[1].firstSector == starts[1], "file 2 starts where the cue layout expects (%u vs %u)", files[1].firstSector, starts[1]);
         clearUnitAttention();
         u8 toc[10] = { 0x43, 0, 0, 0, 0, 0, 0, 0, 100, 0 };
         auto d = mediaCommand(toc, 10, 100, &st);
         CHECK(st == 0 && d.size() >= 4 && d[2] == 1 && d[3] == 2, "TOC: 2 tracks");
+        u8 toc5[10] = { 0x43, 0, 5, 0, 0, 0, 0, 0xFF, 0xFF, 0 };
+        d = mediaCommand(toc5, 10, 0xFFFF, &st);
+        CHECK(st == 0 && d.size() == 4 + req.cdTextLength && !memcmp(&d[4], req.cdText, req.cdTextLength), "READ TOC CD-Text (st %d len %zu)", st, d.size());
         // raw READ CD of the last data frame and the first audio frames (other file)
         u8 cd[12] = { 0xBE, 0 }; be32(cd + 2, f1 - 1); cd[8] = 3; cd[9] = 0xF8;
         d = command(cd, 12, 3 * 2352, true, &st);
@@ -203,6 +222,13 @@ int main()
         u8 rd[10] = { 0x28 }; be32(rd + 2, 5); rd[8] = 2;  // data via READ 10: 2048-byte user data
         d = command(rd, 10, 2 * 2048, true, &st);
         CHECK(st == 0 && d.size() == 4096 && !memcmp(d.data(), &bin1[5 * 2352 + 16], 2048), "READ 10 on the data track");
+        // a long read: several 32 KB USB transfers, each from raw 2352-byte frames
+        be32(rd + 2, 3); rd[7] = 0; rd[8] = 100;
+        d = command(rd, 10, 100 * 2048, true, &st);
+        ok = st == 0 && d.size() == 100 * 2048;
+        for (u32 i = 0; ok && i < 100; i++)
+            ok = !memcmp(&d[i * 2048], &bin1[(3 + i) * 2352 + 16], 2048);
+        CHECK(ok, "READ 10 of 100 sectors (st %d len %zu)", st, d.size());
         CHECK(vdmount_unmount() == MOUNT_RESULT_OK, "unmount bin/cue");
         close(files[0].fd); close(files[1].fd);
     }

@@ -5,6 +5,7 @@
 #include "common.h"
 #include "CueSheet.h"
 #include "cue_glue.h"
+#include "cue_cdtext.h"
 
 static CueSheet sSheet;
 static char sText[32 * 1024 + 1];
@@ -89,6 +90,8 @@ extern "C" int vdcue_prepare(const char* dir, const char* cueName, VdMscMountArg
         if (n > 0)
             args->req.cdTextLength = cue_normalizeCdText(args->req.cdText, (u32)n, sScratch);
     }
+    if (args->req.cdTextLength == 0)   // no (usable) .cdt file: from the cue's TITLE/PERFORMER lines
+        args->req.cdTextLength = cdTextFromCue(sText, args->req.cdText, sizeof(args->req.cdText));
     return 0;
 }
 

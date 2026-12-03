@@ -22,7 +22,7 @@
 #define DRIVER_NAME "VITADRIVE"
 #define EP_IN  0x81
 #define EP_OUT 0x02
-#define BOUNCE_SIZE (16 * 1024)
+#define BOUNCE_SIZE (32 * 1024)   // = CFG_TUD_MSC_EP_BUFSIZE
 
 // ---- descriptors -------------------------------------------------------------
 static SceUdcdEndpoint sEndpoints[3] = {
