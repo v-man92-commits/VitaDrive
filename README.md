@@ -7,33 +7,38 @@ The PS Vita port of [DSPicoDrive](https://github.com/v-man92-commits/DSPicoDrive
 mount disk images stored on the Vita (`ux0:images/`) as a USB drive on a PC or
 Xbox, so the Vita behaves like a USB stick or a CD/DVD drive.
 
-## Status: stage 1 (feasibility test)
+## Status: stage 2 test build
 
-This first build uses the Vita's own USB storage driver (`SceUsbstorVStorDriver`,
-the one VitaShell's USB mode uses) to share one image file at a time:
+VitaDrive now has its own USB drive driver (`module/vitadrive_msc.skprx`): the
+Vita becomes a USB mass storage device, and DSPicoDrive's drive code answers
+the PC/Xbox. That gives disk images (any format, no size fix), ISOs as a CD/DVD
+drive, BIN/CUE discs with audio tracks and CD-Text, and proper eject.
 
-| Button | Mounts the selected image as |
+| Button | Does |
 |---|---|
-| ✕ | USB disk (read/write); FATX, MBR/GPT and raw images get the size fix automatically |
-| □ | USB disk, size fix forced (even for FAT images) |
-| △ | CD-ROM drive (ISO, with the size fix) |
-| ○ | unmount |
-| SELECT | save the log (it is also saved after every mount) |
+| ✕ | mount with the VitaDrive driver: ISO / BIN/CUE as a CD/DVD drive, anything else as a USB disk; after the host ejects it, ✕ reinserts |
+| △ | mount as a CD/DVD drive (VitaDrive driver) |
+| □ | mount with the Vita's built-in driver (stage 1: FAT/FATX disks only), for comparison |
+| ○ | unmount (press twice if the PC wrote and hasn't ejected) |
+| SELECT | save the log to `ux0:data/VitaDrive/log.txt` (also saved after every mount) |
 | R | rescan `ux0:images/` |
-| START | exit (unmounts first) |
+| START | exit |
 
-The kernel helper (`module/vitadrive_kern.skprx`, loaded only while an image is
-mounted) lifts the driver's path restriction, gives non-FAT images their real
-size, and logs what the driver does with the file to
-`ux0:data/VitaDrive/log.txt`. Those logs decide stage 2.
+BIN/CUE: put the `.cue` and its `.bin`/`.cdt` files in `ux0:images/`; the list
+shows the `.cue` only.
 
-Requirements: HENkaku/h-encore/Enso with taiHEN (firmware 3.60–3.74).
+Stage 1 findings (the built-in driver): FAT16/FAT32 disk images work read/write;
+FATX works with VitaDrive's size fix (tested in FATXplorer); its CD-ROM mode
+refuses image files; eject from the PC is unreliable.
+
+The kernel modules are only loaded while VitaDrive runs (nothing is installed
+in taiHEN's config). Requirements: HENkaku/h-encore/Enso with taiHEN (3.60–3.74).
 
 ## Plan
 
-1. **Stage 1 (this build):** the built-in driver. Find out which image types it
+1. **Stage 1 (done):** the built-in driver. Find out which image types it
    serves correctly (FAT, FATX, ISO), at what speed, and whether the Xbox accepts it.
-2. **Stage 2:** our own USB mass-storage driver as a kernel plugin on the Vita's
+2. **Stage 2 (this build, testing):** our own USB mass-storage driver as a kernel plugin on the Vita's
    USB device API (`SceUdcd`, as used by udcd-uvc and vitastick). It would serve
    sectors itself, which allows BIN/CUE (audio and mixed-mode CDs), DVD
    emulation and exactly the behaviour DSPicoDrive has, reusing its SCSI/CD code.
@@ -46,7 +51,7 @@ Needs [VitaSDK](https://vitasdk.org/):
 ```sh
 export VITASDK=/usr/local/vitasdk
 ./build.sh                 # -> build/VitaDrive.vpk
-tests/run_tests.sh         # host tests
+tests/run_tests.sh         # host tests (incl. the whole USB drive stack with a fake host)
 python3 tools/check_imports.py <vita-headers> build/vitadrive.elf build/vitadrive_kern.elf
 ```
 
@@ -60,6 +65,8 @@ The app is built without newlib (only system libraries), which keeps it small.
 ## Credits
 
 - TheFloW, VitaShell: the USB storage driver patch offsets and the exFAT fix
+- xerpi, vita-udcd-uvc: how to drive SceUdcd with a custom USB device
+- TinyUSB (hathach, MIT): the MSC class, with DSPicoDrive's patches
 - Daniel Hepper, font8x8 (public domain)
 - yifanlu & team, taiHEN; the VitaSDK team
 

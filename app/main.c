@@ -22,6 +22,7 @@
 #include <taihen.h>
 #include <stdarg.h>
 #include <stdint.h>
+#include <string.h>   // memset/memcpy come from minilibc.c
 #include "font.h"
 #include "imageinfo.h"
 #include "../kernel/vitadrive_kern.h"
