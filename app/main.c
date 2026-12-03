@@ -368,30 +368,35 @@ static void mountImage(const Image* im, int asCd, int anyImage)
     vdSetMode(anyImage ? VD_MODE_ANY_IMAGE : VD_MODE_NORMAL);
 
     sceAppMgrDestroyOtherApp();
-    if (!sMtpStopped)
+    // The Vita's own USB (MTP) is stopped for each mount and restarted after
+    // it, as VitaShell does: the restart resets the USB controller (keeping
+    // it stopped made every later start fail with 80243002, test 18:51) and
+    // leaves USB working if the app is closed.
+    int r = sceMtpIfStopDriver(1);
+    if (r < 0 && r != (int)0x8054360C)
     {
-        int r = sceMtpIfStopDriver(1);
-        if (r < 0 && r != (int)0x8054360C)
-        {
-            status("Stopping MTP failed: %08X", r);
-            saveLog();
-            unloadKernel();
-            return;
-        }
-        sMtpStopped = 1;
+        status("Stopping MTP failed: %08X", r);
+        saveLog();
+        unloadKernel();
+        return;
     }
+    sMtpStopped = 1;
     int r1 = sceUsbstorVStorSetDeviceInfo("VitaDrive", "0.10");
     int r2 = sceUsbstorVStorSetImgFilePath(path);
     int r3 = (r1 < 0 || r2 < 0) ? -1 : sceUsbstorVStorStart(asCd ? SCE_USBSTOR_VSTOR_TYPE_CDROM : SCE_USBSTOR_VSTOR_TYPE_FAT);
-    status("%s: info %08X path %08X start %08X", im->name, r1, r2, r3);
+    status("info %08X path %08X start %08X %s", r1, r2, r3, im->name);
     if (r1 < 0 || r2 < 0 || r3 < 0)
     {
+        sceMtpIfStartDriver(1);
+        sMtpStopped = 0;
         status("Mount failed.");
         saveLog();
         unloadKernel();
         return;
     }
     sMounted = 1;
+    // while mounted, the PS button would leave the app with USB still taken
+    sceShellUtilLock(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN);
     fmt(sMountedName, sizeof(sMountedName), "%s", im->name);
     sMountedAs = asCd ? "CD-ROM drive (size fix)" : (anyImage ? "USB disk (size fix)" : "USB disk");
     status("Mounted %s as %s", im->name, sMountedAs);
@@ -402,7 +407,10 @@ static void unmountImage(void)
     if (!sMounted)
         return;
     int r1 = sceUsbstorVStorStop();
-    status("Unmounted (stop %08X)", r1);
+    int r2 = sceMtpIfStartDriver(1);
+    sMtpStopped = 0;
+    sceShellUtilUnlock(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN);
+    status("Unmounted (stop %08X, MTP %08X)", r1, r2);
     sMounted = 0;
     // like VitaShell: the helper is loaded for each mount and unloaded after
     saveLog();
@@ -503,6 +511,7 @@ int main(void)
     unmountImage();
     if (sMtpStopped)
         sceMtpIfStartDriver(1);
+    unloadKernel();
     sceShellUtilUnlock(SCE_SHELL_UTIL_LOCK_TYPE_USB_CONNECTION);
     return 0;
 }
