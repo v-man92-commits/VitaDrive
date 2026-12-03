@@ -7,7 +7,7 @@ The PS Vita port of [DSPicoDrive](https://github.com/v-man92-commits/DSPicoDrive
 mount disk images stored on the Vita (`ux0:images/`) as a USB drive on a PC or
 Xbox, so the Vita behaves like a USB stick or a CD/DVD drive.
 
-## Status: stage 2 test build
+## Status: stage 2 test build (works on Windows: disk images, ISO, BIN/CUE)
 
 VitaDrive now has its own USB drive driver (`module/vitadrive_msc.skprx`): the
 Vita becomes a USB mass storage device, and DSPicoDrive's drive code answers

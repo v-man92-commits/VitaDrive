@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 08:10)
+# VitaDrive: next steps (updated 2026-12-04 08:05)
 
 ## Where things stand
 
@@ -9,7 +9,16 @@
 | USB route (feasibility) | **FAT32 image mounts as a USB disk (log 18:32: the PC read the boot sector, FATs and root folder).** 4 GB FAT32 IMAGE_02.img also mounts (Windows read it and wrote its dirty flag). **The built-in driver's CD-ROM mode fails before it even opens the file (start error 80244116)**, so CD/DVD needs stage 2 (own USB driver). **FATX (IMAGE_03) mounts with the size fix** (log 19:20); ✅ **FATXplorer works with it** (19:39); the original Xbox is still to check. The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
 | Stage 1 test build | `VitaDrive.vpk` (app + kernel helper). Host tests pass (22 checks); every system function it calls is in the VitaSDK NID database. No emulator test possible: Vita3K can't run taiHEN/kernel plugins or USB. |
 
-## To do now (you): test stage 2 (build 04Dec-07xx)
+## Stage 2 status: ✅ working on Windows (build 04Dec-0754)
+
+Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
+
+## To do now (you): remaining stage 2 checks
+1. **Original Xbox** with a FATX image (✕).
+2. **BIN/CUE audio**: do the audio tracks play / rip (CD-Text titles shown)?
+3. **Eject on the PC, then ✕ to reinsert**; speed of a big copy (MB/s shown by Windows).
+
+## Earlier stage 2 test list
 
 Restart the Vita first, install VitaDrive.vpk. ✕ now uses VitaDrive's own USB driver.
 1. **FAT32 image, ✕:** drive appears on Windows? Copy a file on/off, eject from Windows (should work now), ✕ to reinsert, ○ to unmount. Speed?
@@ -52,6 +61,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 08:05:** Your test (build 04Dec-0754): ✅ **everything works**: the BIN/CUE and the ISO appear as CD/DVD drives (Windows went through its whole CD/DVD start-up: GET CONFIGURATION, READ DISC STRUCTURE, READ TOC, reads), and the FATX image as a disk (11816 sectors read). REPORT KEY (DVD copy protection) is refused as on any drive without CSS and Windows carries on. Two READ(10)s on the BIN/CUE failed (likely Windows probing the audio area, where data reads fail on real drives too) - to look at if anything misbehaves.
 
 * **2026-12-04 08:10:** Your test (build 04Dec-0748): ✅ **disk images work with the VitaDrive driver** (IMAGE_01 appeared and was written to). ISO and BIN/CUE: Windows talked to the CD drive for a while (INQUIRY, GET EVENT STATUS, GET CONFIGURATION...), then reset it; after the reset its first command was REPORT KEY (DVD copy protection), which a CD/DVD drive without CSS refuses. Refusing a command that expects data meant stalling, and SceUdcd cancels the status queued behind a stall (log: "IN done rc -3"), so Windows reset again, over and over ("briefly a DVD drive" when unmounting). Now the IN endpoint is never stalled: the data stage is ended with a short or zero-length packet and the status follows (allowed by the BOT spec, Linux's gadget does it). The trace was also cut off at 80 events, hiding why the first reset happened: now 400 per connection, failed commands always logged, log 64 KB.
 
