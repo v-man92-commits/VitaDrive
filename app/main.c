@@ -659,26 +659,22 @@ static void unmountAny(int force)
 }
 
 // ---- creating images --------------------------------------------------------------
-// Done in a thread, so the app and the web UI keep going. First the quick way:
-// set the file's full size in one step (a seek past the end and one byte), then
-// blank just the first and last MB, where partition tables and boot sectors
-// live (the PC formats the rest). Writing zeros over the whole image (the old
-// way, ~card write speed) is only the fallback if extending fails.
+// Done in a thread, so the app and the web UI keep going, writing zeros at the
+// memory card's full speed (before, 1 MB per screen frame held it back).
 static SceUID sCreateFd = -1;
 static char sCreateName[NAME_LEN];
 static volatile uint64_t sCreateDone;
 static uint64_t sCreateTotal;
 static volatile int sCreateState;     // 0 running, 1 done, -1 failed
-static volatile int sCreateCancel, sCreateResult, sCreateQuick;
+static volatile int sCreateCancel, sCreateResult;
 static volatile uint32_t sCreateMs;
 static SceUID sCreateThread = -1;
 static uint64_t sCreateStart;
-static char sZeros[1024 * 1024];
+static char sZeros[4 * 1024 * 1024];
 
-static int writeZeros(SceUID fd, uint64_t at, uint64_t len, int progress)
+/// Appends len zero bytes to the (new, empty) file.
+static int writeZeros(SceUID fd, uint64_t len, int progress)
 {
-    if (sceIoLseek(fd, (SceOff)at, SCE_SEEK_SET) < 0)
-        return -1;
     while (len && !sCreateCancel)
     {
         unsigned n = len > sizeof(sZeros) ? sizeof(sZeros) : (unsigned)len;
@@ -702,21 +698,10 @@ static int createThread(SceSize args, void* argp)
     uint64_t total = sCreateTotal;
     uint64_t t0 = sceKernelGetProcessTimeWide();
     int ok = 0;
-    // quick: full size in one step
-    char z = 0;
-    if (sceIoLseek(fd, (SceOff)(total - 1), SCE_SEEK_SET) == (SceOff)(total - 1) && sceIoWrite(fd, &z, 1) == 1)
-    {
-        sCreateQuick = 1;
-        sCreateMs = (uint32_t)((sceKernelGetProcessTimeWide() - t0) / 1000);
-        uint64_t edge = total < 2 * sizeof(sZeros) ? total : sizeof(sZeros);
-        ok = writeZeros(fd, 0, edge, 0) == 0 && (total <= edge || writeZeros(fd, total - edge, edge, 0) == 0);
-        sCreateDone = total;
-    }
-    else if (!sCreateCancel)
-    {
-        sCreateQuick = 0;   // fallback: zeros all the way
-        ok = writeZeros(fd, 0, total, 1) == 0;
-    }
+    // Zeros all the way, in 4 MB writes. (Setting the size by seeking past the
+    // end and writing one byte locked up the whole Vita, 04 Dec 10:50: never
+    // seek past the end of a file on ux0:.)
+    ok = writeZeros(fd, total, 1) == 0;
     sCreateMs = (uint32_t)((sceKernelGetProcessTimeWide() - t0) / 1000);
     sCreateState = ok ? 1 : -1;
     return sceKernelExitDeleteThread(0);
@@ -743,8 +728,9 @@ static void createFinish(int cancelled)
     }
     else
     {
-        status("Created %s in %u.%u s (%s)", sCreateName, (unsigned)(sCreateMs / 1000), (unsigned)(sCreateMs % 1000 / 100),
-               sCreateQuick ? "quick" : "zero-filled");
+        uint32_t ms = sCreateMs ? sCreateMs : 1;
+        status("Created %s in %u s (%u MB/s)", sCreateName, (unsigned)(ms / 1000),
+               (unsigned)((sCreateTotal >> 20) * 1000 / ms));
         if (!sMounted && !sMscMounted)
             scanImages();
     }
@@ -757,7 +743,6 @@ static int createBegin(void)
     sCreateState = 0;
     sCreateCancel = 0;
     sCreateResult = 0;
-    sCreateQuick = 0;
     sCreateStart = sceKernelGetProcessTimeWide();
     SceUID t = sceKernelCreateThread("vitadrive_create", createThread, 0x10000100, 0x4000, 0, 0, NULL);
     if (t < 0)
@@ -1108,8 +1093,8 @@ static void draw(void)
         textf(1, r + 1, GREEN, "as %s. Don't suspend the Vita.", sMountedAs);
     }
     else if (sCreateFd >= 0)
-        textf(1, r, YELLOW, "Creating %.36s: %u%%, %u s  (O: cancel)", sCreateName,
-              (unsigned)(sCreateDone * 100 / (sCreateTotal ? sCreateTotal : 1)),
+        textf(1, r, YELLOW, "Creating %.30s: %u%% (%u MB), %u s  (O: cancel)", sCreateName,
+              (unsigned)(sCreateDone * 100 / (sCreateTotal ? sCreateTotal : 1)), (unsigned)(sCreateDone >> 20),
               (unsigned)((sceKernelGetProcessTimeWide() - sCreateStart) / 1000000));
     else
         text(1, r, GREY, "Nothing mounted");

@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 11:00)
+# VitaDrive: next steps (updated 2026-12-04 10:55)
 
 ## Where things stand
 
@@ -14,7 +14,7 @@
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
 ## To do now (you): test build 04Dec-10xx
-1. **Image creation:** create an image (web or later on the Vita). When done, the status line says e.g. "Created TEST.img in 0.8 s (quick)" or "(zero-filled)". Send that line and the size you made.
+1. **Image creation:** first delete the half-made image left by the lock-up (web UI or VitaShell). Then create one (e.g. 1024 MB): the screen shows % and MB going up; when done "Created X.img in N s (M MB/s)". Send that line. ○ cancels.
 2. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
 3. **Original Xbox** with a FATX image (✕) when you get to it.
 
@@ -70,9 +70,11 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 
 ## Change log
 
-* **2026-12-04 11:00:** ✅ CD-Text confirmed working (your 10:48 message). The extra CD-Text log lines from the 10:55 build stay in as diagnostics.
+* **2026-12-04 10:55:** Your test of the 10:45 build: creating an image stuck at 0%, then **the Vita locked up**. Setting the file's size in one step (seek past the end + write one byte) hangs the Vita's file system. That's gone completely: creation writes zeros again (the way that worked), but in its own thread with 4 MB writes, so it runs at the memory card's speed instead of 1 MB per screen frame. Lesson noted in the code: never seek past the end of a file on ux0:.
 
-* **2026-12-04 10:55:** **Image creation:** it wrote zeros over the whole image, 1 MB per screen frame, so it ran at below the memory card's write speed (a few GB took minutes). Now it runs in its own thread and first tries the quick way: set the full size in one step, then blank only the first and last MB (partition tables / boot sectors; the PC formats the rest, as with any new disk). If the Vita refuses that, it falls back to writing zeros (at full card speed now). The status line reports the time and which way was used. **CD-Text:** the drive side passes its host test (READ TOC returns the packs), so the question is whether the Vita build gets the text and whether the PC asks for it. The log now records the CD-Text size when a disc mounts ("disc: N tracks, CD-Text X bytes") and every CD-Text request from the PC ("READ TOC CD-Text requested"), even after the 400-event trace limit.
+* **2026-12-04 10:49:** ✅ CD-Text confirmed working (your 10:48 message). The extra CD-Text log lines from the 10:55 build stay in as diagnostics.
+
+* **2026-12-04 10:45:** **Image creation:** it wrote zeros over the whole image, 1 MB per screen frame, so it ran at below the memory card's write speed (a few GB took minutes). Now it runs in its own thread and first tries the quick way: set the full size in one step, then blank only the first and last MB (partition tables / boot sectors; the PC formats the rest, as with any new disk). If the Vita refuses that, it falls back to writing zeros (at full card speed now). The status line reports the time and which way was used. **CD-Text:** the drive side passes its host test (READ TOC returns the packs), so the question is whether the Vita build gets the text and whether the PC asks for it. The log now records the CD-Text size when a disc mounts ("disc: N tracks, CD-Text X bytes") and every CD-Text request from the PC ("READ TOC CD-Text requested"), even after the 400-event trace limit.
 
 * **2026-12-04 08:25:** **Web UI** (DSPicoDrive's page and API code, vendored unchanged except "DS" → "Vita" wording and no "share whole SD card" button), on the Vita's network library (BSD socket calls mapped to sceNet, select() done with sceNet's epoll), with a bridge to the app so web actions use the same code as the buttons. Port 80, falling back to 8080. New images are written in 1 MB steps per frame so the app and page keep responding (○ cancels). L turns the web UI on/off. Host test: the real web code + VitaDrive's bridge driven like a browser (21 checks). **Speed:** the drive moved data in 8 KB USB requests, each a round trip through the Vita's USB stack and a file read: now 32 KB per request (fewer, bigger transfers); host test covers a 100-sector read across several of them. **CD-Text:** VitaDrive (like DSPicoDrive) only used a `.cdt` file; most rips only have TITLE/PERFORMER lines in the cue, so those are now turned into CD-Text (album + track titles and performers, with the size-info packs readers expect). Host test checks the packs' CRCs, the album title, and READ TOC returning them.
 
