@@ -8,6 +8,7 @@ cd "$(dirname "$0")"
 B=build
 rm -rf "$B" && mkdir -p "$B/stubs"
 CFLAGS="-O2 -Wall -Wextra -std=gnu17"
+BUILD_ID="${BUILD_ID:-$(TZ=Australia/Sydney date +%d%b-%H%M)}"   # shown on screen and in the log
 
 echo "== kernel helper"
 arm-vita-eabi-gcc $CFLAGS -nostdlib -Wl,-q kernel/vitadrive_kern.c \
@@ -39,7 +40,7 @@ for name, nid in re.findall(r'(vd\w+): (0x[0-9a-fA-F]+)', t):
 PY
 
 echo "== app"
-arm-vita-eabi-gcc $CFLAGS -ffreestanding -nostdlib -Wl,-q -Wl,-e,_start \
+arm-vita-eabi-gcc $CFLAGS -ffreestanding -nostdlib -Wl,-q -Wl,-e,_start -DBUILD_ID="\"$BUILD_ID\"" \
     -I"$B" app/main.c app/imageinfo.c app/font.c \
     -ltaihen_stub -lSceLibKernel_stub -lSceDisplay_stub -lSceCtrl_stub \
     -lSceSysmem_stub -lSceIofilemgr_stub -lSceAppMgr_stub -lSceUsbstorVStorDriver_stub \

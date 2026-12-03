@@ -30,6 +30,9 @@ int sceMtpIfStopDriver(int flags);
 int sceMtpIfStartDriver(int flags);
 
 #define APP_VERSION   "0.1 test"
+#ifndef BUILD_ID
+#define BUILD_ID      "dev"
+#endif
 #define IMAGE_DIR     "ux0:images"
 #define DATA_DIR      "ux0:data/VitaDrive"
 #define LOG_PATH      DATA_DIR "/log.txt"
@@ -254,7 +257,7 @@ static void saveLog(void)
         return;
     }
     char head[256];
-    int h = fmt(head, sizeof(head), "VitaDrive %s log\nreads %u writes %u hooks %X dropped %u\n\n",
+    int h = fmt(head, sizeof(head), "VitaDrive %s build " BUILD_ID " log\nreads %u writes %u hooks %X dropped %u\n\n",
                 APP_VERSION, st.reads, st.writes, st.hooks, st.logDropped);
     sceIoWrite(f, head, h);
     for (int i = 0; i < sStatusCount; i++)
@@ -410,7 +413,7 @@ static void unmountImage(void)
 static void draw(void)
 {
     clearScreen(BG);
-    textf(1, 0, CYAN, "VitaDrive %s  (USB image mounter test)", APP_VERSION);
+    textf(1, 0, CYAN, "VitaDrive %s  build %s", APP_VERSION, BUILD_ID);
     text(1, 1, GREY, "Images in ux0:images/");
 
     int listRows = ROWS - 14;

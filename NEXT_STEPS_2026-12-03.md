@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-03 19:00)
+# VitaDrive: next steps (updated 2026-12-03 18:50)
 
 ## Where things stand
 
@@ -42,9 +42,11 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 
 ## Change log
 
-* **2026-12-03 19:00:** Your log (18:38): 4 GB FAT32 image mounted twice (the PC read the folders; 2 writes = Windows' dirty flag). IMAGE_03 (FATX?) with ✕ and the Disney .bin: start error 80244112 after reading the first sector (expected without the size fix). ISO with △: start error 80244116 *without opening the file*: the built-in CD-ROM mode refuses file images, so discs (ISO, BIN/CUE) go to stage 2. Fixes: the system no longer takes over the USB port while VitaDrive is open (sceShellUtilLock USB_CONNECTION, as VitaShell does) and the Vita's own USB (MTP) stays off until you exit, instead of coming back after every unmount or failed mount; status lines no longer run into each other in the log.
+* **2026-12-03 18:50:** Your 18:45 log is from the build before the 18:40 one (its status lines still run into each other, which the 18:40 build fixed) and the helper was still loaded from an earlier crash (no reboot). The app now shows its build time in the title bar and in the log (e.g. "build 03Dec-1850"), so it's clear which build ran.
 
-* **2026-12-03 18:50:** Your log (18:32): **FAT32 IMAGE_01.img mounted as a USB disk**: the driver read the first sector once (its size probe), then the PC read the boot sector, FATs and root folder (25 reads, no writes). **ISO as CD-ROM failed**: the driver read only the ISO's first sector (all zeros on an ISO) and gave up, so the CD-ROM mode also takes the size from that first sector. △ now uses the size fix (the faked sector is only given to that first probe read; the PC's own reads see the real image, as the log confirms for the disk). The log file now keeps the last 40 status lines (it lost the ISO's result codes).
+* **2026-12-03 18:40:** Your log (18:38): 4 GB FAT32 image mounted twice (the PC read the folders; 2 writes = Windows' dirty flag). IMAGE_03 (FATX?) with ✕ and the Disney .bin: start error 80244112 after reading the first sector (expected without the size fix). ISO with △: start error 80244116 *without opening the file*: the built-in CD-ROM mode refuses file images, so discs (ISO, BIN/CUE) go to stage 2. Fixes: the system no longer takes over the USB port while VitaDrive is open (sceShellUtilLock USB_CONNECTION, as VitaShell does) and the Vita's own USB (MTP) stays off until you exit, instead of coming back after every unmount or failed mount; status lines no longer run into each other in the log.
+
+* **2026-12-03 18:35:** Your log (18:32): **FAT32 IMAGE_01.img mounted as a USB disk**: the driver read the first sector once (its size probe), then the PC read the boot sector, FATs and root folder (25 reads, no writes). **ISO as CD-ROM failed**: the driver read only the ISO's first sector (all zeros on an ISO) and gave up, so the CD-ROM mode also takes the size from that first sector. △ now uses the size fix (the faked sector is only given to that first probe read; the PC's own reads see the real image, as the log confirms for the disk). The log file now keeps the last 40 status lines (it lost the ISO's result codes).
 
 * **2026-12-03 18:40:** Your 18:31 crash (FAT32 mount after a failed ISO mount): the bridge lookup worked (its function addresses were in the dump), but after the failed ISO mount the app unloaded the bridge and then, on the next mount, skipped reloading it because the helper was still marked as loaded, so it called a cleared function pointer. Fixed: the bridge is reloaded for every mount, and the app refuses to mount (instead of crashing) if it isn't bound. The ISO failure's reason is in ux0:data/VitaDrive/log.txt.
 
