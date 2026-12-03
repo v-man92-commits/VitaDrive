@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 07:20)
+# VitaDrive: next steps (updated 2026-12-04 07:50)
 
 ## Where things stand
 
@@ -52,6 +52,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 07:50:** Your log (build 04Dec-0712): progress: the USB thread runs and the PC configures the drive every time (high speed), then gives up and detaches; one stall per connection and nothing read. Most likely cause: the receive request for the PC's first command asked for exactly 31 bytes; PSP/Vita USB drivers receive bulk data in whole 512-byte packets. Now receives are made in 512-byte multiples. The log also traces the first 80 USB events of each connection (commands, transfers, stalls), so the next log shows exactly what happens.
 
 * **2026-12-04 07:20:** Your test (build 03Dec-2212): Windows played the connect sound but no drive appeared. The log shows why: the host did configure the device (the driver's attach callback ran, high speed), but "USB thread: ffffffff": the thread that answers the PC couldn't be created, because ImageDisk creates it during the first mount, inside a syscall from the app. Now the thread is created when the module loads and waits until the first mount wakes it, and the syscalls switch to kernel context (ENTER_SYSCALL) as other Vita plugins do.
 

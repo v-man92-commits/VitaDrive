@@ -90,6 +90,10 @@ static uint8_t sCtlBuf[64] __attribute__((aligned(64)));
 static volatile int sInBusy, sOutBusy, sInStalled, sOutStalled;
 static volatile int sInRc, sOutRc, sInLen, sOutLen;
 static uint8_t* sOutDest;
+static uint16_t sOutWant;           // what TinyUSB asked for (the request may be bigger)
+static unsigned sTrace;             // the first USB events are logged one by one
+#define TRACE_MAX 80
+#define TRACE(...) do { if (sTrace < TRACE_MAX) { sTrace++; vdlog(__VA_ARGS__); } } while (0)
 static volatile int sAttached, sConnected, sRegistered, sStopping, sHighSpeed;
 
 // control requests from SceUdcd's context, handled in the USB thread
@@ -147,6 +151,7 @@ static int processRequest(int recipient, int arg, SceUdcdEP0DeviceRequest* req, 
         return -1;
     if (req->bmRequestType == 0xA1 && req->bRequest == 0xFE)   // GET MAX LUN: one LUN
     {
+        sStats.maxLunRequests++;
         sCtlBuf[0] = 0;
         ksceKernelDcacheCleanRange(sCtlBuf, sizeof(sCtlBuf));
         memset(&sCtlReq, 0, sizeof(sCtlReq));
@@ -266,24 +271,33 @@ bool usbd_edpt_xfer(uint8_t rhport, uint8_t ep, uint8_t* buf, uint16_t len)
         if (r < 0)
             sInBusy = 0;
         sStats.inXfers++;
+        TRACE("IN send %u -> %x", len, r);
     }
     else
     {
         if (sOutBusy)
             return false;
         sOutDest = buf;
-        ksceKernelDcacheInvalidateRange(sOutBounce, len ? len : 64);
+        sOutWant = len;
+        // Receive requests are made in whole 512-byte packets (a CBW is 31
+        // bytes; the host's short packet ends the transfer). Test 04 Dec
+        // 07:41: asking for exactly 31 bytes got the host's commands stalled.
+        uint32_t size = (len + 511) & ~511u;
+        if (size == 0)
+            size = 512;
+        ksceKernelDcacheInvalidateRange(sOutBounce, size);
         memset(&sOutReq, 0, sizeof(sOutReq));
         sOutReq.endpoint = &sEndpoints[2];
         sOutReq.data = sOutBounce;
         sOutReq.attributes = SCE_UDCD_DEVICE_REQUEST_ATTR_PHYCONT;
-        sOutReq.size = len;
+        sOutReq.size = size;
         sOutReq.onComplete = outDone;
         sOutBusy = 1;
         r = ksceUdcdReqRecv(&sOutReq);
         if (r < 0)
             sOutBusy = 0;
         sStats.outXfers++;
+        TRACE("OUT recv want %u (req %u) -> %x", len, (unsigned)size, r);
     }
     if (r < 0)
     {
@@ -307,7 +321,8 @@ void usbd_edpt_stall(uint8_t rhport, uint8_t ep)
     else
         sOutStalled = 1;
     sStats.stalls++;
-    ksceUdcdStall(epFor(ep));
+    int r = ksceUdcdStall(epFor(ep));
+    TRACE("stall ep %02x -> %x", ep, r);
 }
 
 void usbd_edpt_clear_stall(uint8_t rhport, uint8_t ep)
@@ -488,6 +503,7 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
     if (bits & EV_ATTACH)
     {
         sStats.attached++;
+        sTrace = 0;     // trace the start of every connection
         cancelAll();
         mscd_reset(0);
         sAttached = 1;
@@ -498,6 +514,7 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
     while (sCtlTail != sCtlHead)
     {
         tusb_control_request_t req = sCtlQueue[sCtlTail];
+        TRACE("control %02x %02x value %x index %x", req.bmRequestType, req.bRequest, req.wValue, req.wIndex);
         sCtlTail = (sCtlTail + 1) % CTL_QUEUE;
         if (req.bmRequestType == 0x02)
         {
@@ -512,11 +529,17 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
     {
         sOutBusy = 0;
         int len = sOutLen;
+        TRACE("OUT done rc %d len %d%s", sOutRc, len,
+              len == 31 && sOutBounce[0] == 'U' && sOutBounce[1] == 'S' && sOutBounce[2] == 'B' && sOutBounce[3] == 'C' ? " (CBW)" : "");
+        if (len > sOutWant)
+            len = sOutWant;
         if (sOutRc == SCE_UDCD_RETCODE_SUCCESS && len >= 0)
         {
             ksceKernelDcacheInvalidateRange(sOutBounce, len ? len : 64);
             if (len)
                 memcpy(sOutDest, sOutBounce, len);
+            if (len == 31)
+                TRACE("  SCSI op %02x", sOutBounce[15]);
             mscd_xfer_cb(0, EP_OUT, XFER_RESULT_SUCCESS, (uint32_t)len);
         }
         else if (sOutRc != SCE_UDCD_RETCODE_CANCEL && sOutRc != SCE_UDCD_RETCODE_CANCEL_ALL)
@@ -528,6 +551,7 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
     if ((bits & EV_IN_DONE) && sInBusy)
     {
         sInBusy = 0;
+        TRACE("IN done rc %d len %d", sInRc, sInLen);
         if (sInRc == SCE_UDCD_RETCODE_SUCCESS)
             mscd_xfer_cb(0, EP_IN, XFER_RESULT_SUCCESS, (uint32_t)sInLen);
         else if (sInRc != SCE_UDCD_RETCODE_CANCEL && sInRc != SCE_UDCD_RETCODE_CANCEL_ALL)

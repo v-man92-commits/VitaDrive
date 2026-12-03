@@ -15,7 +15,7 @@ void vdusb_requestStop(void);   // ends the USB thread (tud_task returns for goo
 
 typedef struct
 {
-    uint32_t attached, detached, resets, clearHalts, stalls;
+    uint32_t attached, detached, resets, clearHalts, stalls, maxLunRequests;
     uint32_t inXfers, outXfers, xferErrors;
     int32_t lastStartError, lastActivate;
     uint32_t connected, configured, highSpeed;

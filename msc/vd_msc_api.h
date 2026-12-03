@@ -35,6 +35,7 @@ typedef struct
     u32 usbAttached, usbDetached, usbResets, usbClearHalts, usbStalls, usbXferErrors;
     u32 usbConnected, usbConfigured, usbHighSpeed;
     int32_t lastStartError;
+    u32 usbInXfers, usbOutXfers, usbMaxLun;
 } VdMscStatus;
 
 #ifdef __cplusplus

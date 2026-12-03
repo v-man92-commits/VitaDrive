@@ -563,11 +563,12 @@ static void writeMscLog(SceUID f)
     int h = fmt(head, sizeof(head),
         "--- USB drive module (stage 2) ---\n"
         "mounted %u usb %u connected %u configured %u highspeed %u attached %u detached %u resets %u clearHalts %u stalls %u xferErrors %u startErr %08X\n"
-        "read %u sectors, written %u, ioErrors %u, refused %u (last op %02X sense %06X), hostEjected %u prevent %u\n",
+        "read %u sectors, written %u, ioErrors %u, refused %u (last op %02X sense %06X), hostEjected %u prevent %u\n"
+        "usb transfers in %u out %u, GET MAX LUN %u\n",
         st.mounted, st.usbState, st.usbConnected, st.usbConfigured, st.usbHighSpeed, st.usbAttached, st.usbDetached,
         st.usbResets, st.usbClearHalts, st.usbStalls, st.usbXferErrors, (unsigned)st.lastStartError,
         st.sectorsRead, st.sectorsWritten, st.ioErrors, st.scsiRefused, st.lastRefusedOp, st.lastRefusedSense,
-        st.hostEjected, st.hostPrevent);
+        st.hostEjected, st.hostPrevent, st.usbInXfers, st.usbOutXfers, st.usbMaxLun);
     sceIoWrite(f, head, h);
     int n = vdmGetLog(buf, sizeof(buf));
     if (n > 0)

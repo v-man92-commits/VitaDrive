@@ -142,6 +142,9 @@ extern "C" int vdMscGetStatus(VdMscStatus* userStatus)
     st.usbConfigured = u->configured;
     st.usbHighSpeed = u->highSpeed;
     st.lastStartError = u->lastStartError;
+    st.usbInXfers = u->inXfers;
+    st.usbOutXfers = u->outXfers;
+    st.usbMaxLun = u->maxLunRequests;
     return ksceKernelCopyToUser(userStatus, &st, sizeof(st));
 }
 
