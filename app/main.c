@@ -21,7 +21,8 @@
 #include <stdint.h>
 #include "font.h"
 #include "imageinfo.h"
-#include "../kernel/vitadrive_kern.h"
+#include "../user/vitadrive_user.h"
+#include <psp2/kernel/modulemgr.h>
 
 int sceMtpIfStopDriver(int flags);
 int sceMtpIfStartDriver(int flags);
@@ -31,6 +32,7 @@ int sceMtpIfStartDriver(int flags);
 #define DATA_DIR      "ux0:data/VitaDrive"
 #define LOG_PATH      DATA_DIR "/log.txt"
 #define KERNEL_PATH   "ux0:app/VITADRIVE/module/vitadrive_kern.skprx"
+#define USER_PATH     "ux0:app/VITADRIVE/module/vitadrive_user.suprx"
 
 // ---- tiny libc (the app is built without newlib) ---------------------------
 void* memset(void* d, int c, unsigned n) { unsigned char* p = d; while (n--) *p++ = (unsigned char)c; return d; }
@@ -171,6 +173,7 @@ static void scanImages(void)
 
 // ---- USB -------------------------------------------------------------------
 static SceUID sKernelMod = -1;
+static SceUID sUserMod = -1;    // bridge to the helper's syscalls (see user/)
 static int sMounted;
 static char sMountedName[NAME_LEN];
 static const char* sMountedAs = "";
@@ -193,13 +196,13 @@ static void status(const char* f, ...)
 
 static void saveLog(void)
 {
-    if (sKernelMod < 0)
+    if (sUserMod < 0)
         return;
     static char buf[VD_LOG_SIZE];
-    int n = vitadriveGetLog(buf, sizeof(buf));
+    int n = vdGetLog(buf, sizeof(buf));
     VitaDriveStats st;
     memset(&st, 0, sizeof(st));
-    vitadriveGetStats(&st);
+    vdGetStats(&st);
     sceIoMkdir("ux0:data", 0777);
     sceIoMkdir(DATA_DIR, 0777);
     SceUID f = sceIoOpen(LOG_PATH, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
@@ -235,14 +238,29 @@ static int loadKernel(void)
         return mod;
     }
     sKernelMod = mod;
+    SceUID um = sceKernelLoadStartModule(USER_PATH, 0, NULL, 0, NULL, NULL);
+    if (um < 0)
+    {
+        status("Bridge module didn't load: %08X", um);
+        int res = 0;
+        taiStopUnloadKernelModule(sKernelMod, 0, NULL, 0, NULL, &res);
+        sKernelMod = -1;
+        return um;
+    }
+    sUserMod = um;
     return 0;
 }
 
 static void unloadKernel(void)
 {
+    int res = 0;
+    if (sUserMod >= 0)
+    {
+        sceKernelStopUnloadModule(sUserMod, 0, NULL, 0, NULL, NULL);
+        sUserMod = -1;
+    }
     if (sKernelMod < 0)
         return;
-    int res = 0;
     taiStopUnloadKernelModule(sKernelMod, 0, NULL, 0, NULL, &res);
     sKernelMod = -1;
 }
@@ -259,7 +277,7 @@ static void mountImage(const Image* im, int asCd, int anyImage)
     fmt(path, sizeof(path), IMAGE_DIR "/%s", im->name);
     if (loadKernel() < 0)
         return;
-    vitadriveSetMode(anyImage ? VD_MODE_ANY_IMAGE : VD_MODE_NORMAL);
+    vdSetMode(anyImage ? VD_MODE_ANY_IMAGE : VD_MODE_NORMAL);
 
     sceAppMgrDestroyOtherApp();
     int r = sceMtpIfStopDriver(1);
@@ -372,7 +390,7 @@ int main(void)
             unmountImage();
         if (down & SCE_CTRL_SELECT)
         {
-            if (sKernelMod >= 0)
+            if (sUserMod >= 0)
                 saveLog();
             else
                 status("The log is saved after each mount: %s", LOG_PATH);

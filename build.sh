@@ -21,10 +21,19 @@ vita-elf-export k "$B/vitadrive_kern.elf" kernel/exports.yml "$B/stubs/VitaDrive
 vita-libs-gen "$B/stubs/VitaDriveKernel.yml" "$B/stubs"
 make -s -C "$B/stubs" ARCH="$VITASDK/bin/arm-vita-eabi" >/dev/null
 
+echo "== user bridge module"
+arm-vita-eabi-gcc $CFLAGS -nostdlib -Wl,-q user/vitadrive_user.c -L"$B/stubs" -lVitaDriveKernel_stub -o "$B/vitadrive_user.elf"
+vita-elf-create -e user/exports.yml "$B/vitadrive_user.elf" "$B/vitadrive_user.velf"
+vita-make-fself -c "$B/vitadrive_user.velf" "$B/vitadrive_user.suprx"
+mkdir -p "$B/ustubs"
+vita-elf-export u "$B/vitadrive_user.elf" user/exports.yml "$B/ustubs/VitaDriveUser.yml"
+vita-libs-gen "$B/ustubs/VitaDriveUser.yml" "$B/ustubs"
+make -s -C "$B/ustubs" ARCH="$VITASDK/bin/arm-vita-eabi" >/dev/null
+
 echo "== app"
 arm-vita-eabi-gcc $CFLAGS -ffreestanding -nostdlib -Wl,-q -Wl,-e,_start \
-    app/main.c app/imageinfo.c app/font.c -L"$B/stubs" \
-    -lVitaDriveKernel_stub -ltaihen_stub -lSceLibKernel_stub -lSceDisplay_stub -lSceCtrl_stub \
+    app/main.c app/imageinfo.c app/font.c -L"$B/ustubs" \
+    -lVitaDriveUser_stub_weak -ltaihen_stub -lSceLibKernel_stub -lSceDisplay_stub -lSceCtrl_stub \
     -lSceSysmem_stub -lSceIofilemgr_stub -lSceAppMgr_stub -lSceUsbstorVStorDriver_stub \
     -lSceMtpIfDriver_stub -lSceProcessmgr_stub -lSceKernelThreadMgr_stub -lgcc -o "$B/vitadrive.elf"
 vita-elf-create "$B/vitadrive.elf" "$B/vitadrive.velf"
@@ -32,6 +41,7 @@ vita-make-fself -c "$B/vitadrive.velf" "$B/eboot.bin"   # unsafe: it loads a ker
 vita-mksfoex -s TITLE_ID=VITADRIVE -d ATTRIBUTE2=12 "VitaDrive" "$B/param.sfo"
 vita-pack-vpk -s "$B/param.sfo" -b "$B/eboot.bin" \
     -a "$B/vitadrive_kern.skprx=module/vitadrive_kern.skprx" \
+    -a "$B/vitadrive_user.suprx=module/vitadrive_user.suprx" \
     -a sce_sys/icon0.png=sce_sys/icon0.png \
     "$B/VitaDrive.vpk"
 echo "== done: $B/VitaDrive.vpk"

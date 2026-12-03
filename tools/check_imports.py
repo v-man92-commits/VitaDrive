@@ -10,7 +10,7 @@ def db_functions(headers):
         names.update(re.findall(r'^\s+(\w+):\s*0x[0-9A-Fa-f]+\s*$', open(yml).read(), re.M))
     return names
 
-own = {'vitadriveSetMode', 'vitadriveGetLog', 'vitadriveGetStats'}
+own = {'vitadriveSetMode', 'vitadriveGetLog', 'vitadriveGetStats', 'vdSetMode', 'vdGetLog', 'vdGetStats'}
 
 def imports(elf, nm):
     # stub functions live in .vitalink.fstubs sections; nm shows them as T,

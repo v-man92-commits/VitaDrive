@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-03 17:45)
+# VitaDrive: next steps (updated 2026-12-03 18:10)
 
 ## Where things stand
 
@@ -41,6 +41,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-03 18:10:** Crash fix (your 18:01 crash dump: prefetch abort, PC 0, right after loading the kernel helper, in the call to the helper). A program can only use a kernel module's functions if that module was loaded *before* the program; the app loads the helper later, so the call went to address 0. Fixed the way VitaShell does it: a small user module (`module/vitadrive_user.suprx`) is loaded after the helper and passes the calls on; the app links to it weakly. Also fixed the VPK install error 0x8010113D (icon was a 4-bit PNG; the Vita needs 8-bit).
 
 * **2026-12-03 17:45:** Stage 1 feasibility build: app (lists `ux0:images/`, detects FAT/exFAT/NTFS/FATX/XTAF/MBR/GPT/ISO/UDF/Xbox images, mounts via the built-in driver as disk or CD-ROM, on-screen result codes) and kernel helper (path patch, exFAT fix, size fix for non-FAT images on the driver's first read, I/O log). Toolchain bootstrapped from source. Host tests and import check pass.
 * **2026-12-03 17:10:** Feasibility research: the built-in driver (`sceUsbstorVStor*`, types FAT and CDROM) reads the image through normal file I/O, so a file path works; it takes the disk size from the first sector (hence VitaShell's exFAT patch). Full control is possible through `SceUdcd` (custom USB device class drivers exist: udcd-uvc webcam, vitastick gamepad).
