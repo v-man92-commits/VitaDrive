@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-03 18:50)
+# VitaDrive: next steps (updated 2026-12-03 19:00)
 
 ## Where things stand
 
@@ -6,7 +6,7 @@
 |---|---|
 | Repo | github.com/v-man92-commits/VitaDrive |
 | Toolchain | VitaSDK can't be downloaded in Claude's workspace, so Claude built a compatible one from source (vita-toolchain + libelf + libzip, stubs from vita-headers, xPack GCC 14 for Cortex-A9). It builds VitaShell's own usbdevice module correctly. `build.sh` also works with a normal VitaSDK. |
-| USB route (feasibility) | **FAT32 image mounts as a USB disk (log 18:32: the PC read the boot sector, FATs and root folder).** ISO as CD-ROM failed without the size fix; retest with this build. The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
+| USB route (feasibility) | **FAT32 image mounts as a USB disk (log 18:32: the PC read the boot sector, FATs and root folder).** 4 GB FAT32 IMAGE_02.img also mounts (Windows read it and wrote its dirty flag). **The built-in driver's CD-ROM mode fails before it even opens the file (start error 80244116)**, so CD/DVD needs stage 2 (own USB driver). FATX with □ still to test. The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
 | Stage 1 test build | `VitaDrive.vpk` (app + kernel helper). Host tests pass (22 checks); every system function it calls is in the VitaSDK NID database. No emulator test possible: Vita3K can't run taiHEN/kernel plugins or USB. |
 
 ## To do now (you): test stage 1
@@ -41,6 +41,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-03 19:00:** Your log (18:38): 4 GB FAT32 image mounted twice (the PC read the folders; 2 writes = Windows' dirty flag). IMAGE_03 (FATX?) with ✕ and the Disney .bin: start error 80244112 after reading the first sector (expected without the size fix). ISO with △: start error 80244116 *without opening the file*: the built-in CD-ROM mode refuses file images, so discs (ISO, BIN/CUE) go to stage 2. Fixes: the system no longer takes over the USB port while VitaDrive is open (sceShellUtilLock USB_CONNECTION, as VitaShell does) and the Vita's own USB (MTP) stays off until you exit, instead of coming back after every unmount or failed mount; status lines no longer run into each other in the log.
 
 * **2026-12-03 18:50:** Your log (18:32): **FAT32 IMAGE_01.img mounted as a USB disk**: the driver read the first sector once (its size probe), then the PC read the boot sector, FATs and root folder (25 reads, no writes). **ISO as CD-ROM failed**: the driver read only the ISO's first sector (all zeros on an ISO) and gave up, so the CD-ROM mode also takes the size from that first sector. △ now uses the size fix (the faked sector is only given to that first probe read; the PC's own reads see the real image, as the log confirms for the disk). The log file now keeps the last 40 status lines (it lost the ISO's result codes).
 

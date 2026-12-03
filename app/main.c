@@ -15,6 +15,7 @@
 #include <psp2/io/dirent.h>
 #include <psp2/io/stat.h>
 #include <psp2/appmgr.h>
+#include <psp2/shellutil.h>
 #include <psp2/usbstorvstor.h>
 #include <taihen.h>
 #include <stdarg.h>
@@ -45,7 +46,9 @@ static int fmt(char* out, unsigned size, const char* f, ...)
     va_start(ap, f);
     int n = sceClibVsnprintf(out, size, f, ap);
     va_end(ap);
-    return n;
+    if (size)
+        out[size - 1] = 0;
+    return n < (int)size ? n : (int)size - 1;
 }
 
 // ---- screen ----------------------------------------------------------------
@@ -98,6 +101,7 @@ static void textf(int col, int row, uint32_t color, const char* f, ...)
     va_start(ap, f);
     sceClibVsnprintf(buf, sizeof(buf), f, ap);
     va_end(ap);
+    buf[sizeof(buf) - 1] = 0;
     text(col, row, color, buf);
 }
 
@@ -200,6 +204,7 @@ static void scanImages(void)
 // ---- USB -------------------------------------------------------------------
 static SceUID sKernelMod = -1;
 static SceUID sUserMod = -1;    // bridge to the helper's syscalls (see user/)
+static int sMtpStopped;         // the Vita's own USB (MTP) is stopped while the app runs
 static int sKernelResident;     // helper was already loaded (e.g. left after a crash): keep it
 
 // The bridge's functions, looked up by NID once it is loaded. (Linking to it
@@ -225,8 +230,10 @@ static void status(const char* f, ...)
     }
     va_list ap;
     va_start(ap, f);
-    sceClibVsnprintf(sStatus[sStatusCount++], sizeof(sStatus[0]), f, ap);
+    sceClibVsnprintf(sStatus[sStatusCount], sizeof(sStatus[0]), f, ap);
     va_end(ap);
+    sStatus[sStatusCount][sizeof(sStatus[0]) - 1] = 0;   // not always terminated when cut short
+    sStatusCount++;
 }
 
 static void saveLog(void)
@@ -358,13 +365,17 @@ static void mountImage(const Image* im, int asCd, int anyImage)
     vdSetMode(anyImage ? VD_MODE_ANY_IMAGE : VD_MODE_NORMAL);
 
     sceAppMgrDestroyOtherApp();
-    int r = sceMtpIfStopDriver(1);
-    if (r < 0 && r != (int)0x8054360C)
+    if (!sMtpStopped)
     {
-        status("Stopping MTP failed: %08X", r);
-        saveLog();
-        unloadKernel();
-        return;
+        int r = sceMtpIfStopDriver(1);
+        if (r < 0 && r != (int)0x8054360C)
+        {
+            status("Stopping MTP failed: %08X", r);
+            saveLog();
+            unloadKernel();
+            return;
+        }
+        sMtpStopped = 1;
     }
     int r1 = sceUsbstorVStorSetDeviceInfo("VitaDrive", "0.10");
     int r2 = sceUsbstorVStorSetImgFilePath(path);
@@ -372,7 +383,6 @@ static void mountImage(const Image* im, int asCd, int anyImage)
     status("%s: info %08X path %08X start %08X", im->name, r1, r2, r3);
     if (r1 < 0 || r2 < 0 || r3 < 0)
     {
-        sceMtpIfStartDriver(1);
         status("Mount failed.");
         saveLog();
         unloadKernel();
@@ -389,8 +399,7 @@ static void unmountImage(void)
     if (!sMounted)
         return;
     int r1 = sceUsbstorVStorStop();
-    int r2 = sceMtpIfStartDriver(1);
-    status("Unmounted (stop %08X, MTP %08X)", r1, r2);
+    status("Unmounted (stop %08X)", r1);
     sMounted = 0;
     // like VitaShell: the helper is loaded for each mount and unloaded after
     saveLog();
@@ -443,6 +452,10 @@ int main(void)
     if (initScreen() < 0)
         return 1;
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_DIGITAL);
+    // Keep the system from taking over the USB port (content manager) while
+    // VitaDrive is open, as VitaShell does.
+    sceShellUtilInitEvents(0);
+    sceShellUtilLock(SCE_SHELL_UTIL_LOCK_TYPE_USB_CONNECTION);
     scanImages();
     status("Ready. Kernel helper: %s", KERNEL_PATH);
 
@@ -485,6 +498,9 @@ int main(void)
         present();
     }
     unmountImage();
+    if (sMtpStopped)
+        sceMtpIfStartDriver(1);
+    sceShellUtilUnlock(SCE_SHELL_UTIL_LOCK_TYPE_USB_CONNECTION);
     return 0;
 }
 

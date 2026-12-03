@@ -43,7 +43,7 @@ arm-vita-eabi-gcc $CFLAGS -ffreestanding -nostdlib -Wl,-q -Wl,-e,_start \
     -I"$B" app/main.c app/imageinfo.c app/font.c \
     -ltaihen_stub -lSceLibKernel_stub -lSceDisplay_stub -lSceCtrl_stub \
     -lSceSysmem_stub -lSceIofilemgr_stub -lSceAppMgr_stub -lSceUsbstorVStorDriver_stub \
-    -lSceMtpIfDriver_stub -lSceProcessmgr_stub -lSceKernelThreadMgr_stub -lgcc -o "$B/vitadrive.elf"
+    -lSceMtpIfDriver_stub -lSceShellSvc_stub -lSceProcessmgr_stub -lSceKernelThreadMgr_stub -lgcc -o "$B/vitadrive.elf"
 vita-elf-create "$B/vitadrive.elf" "$B/vitadrive.velf"
 vita-make-fself -c "$B/vitadrive.velf" "$B/eboot.bin"   # unsafe: it loads a kernel module
 vita-mksfoex -s TITLE_ID=VITADRIVE -d ATTRIBUTE2=12 "VitaDrive" "$B/param.sfo"
