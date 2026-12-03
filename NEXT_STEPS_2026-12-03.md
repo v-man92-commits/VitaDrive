@@ -36,6 +36,7 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 
 ## Known limits (stage 1)
 
+- Ejecting from Windows/FATXplorer had issues (19:39). The built-in driver decides how it answers eject requests; stage 2's own driver will handle eject like DSPicoDrive does. Until then: unmount with ○ on the Vita after closing FATXplorer.
 - One image at a time; the app must stay open while mounted (don't suspend).
 - CD-ROM mode: probably ISO only (2048-byte sectors); BIN/CUE needs stage 2.
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
