@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-03 18:10)
+# VitaDrive: next steps (updated 2026-12-03 18:20)
 
 ## Where things stand
 
@@ -41,6 +41,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-03 18:20:** Your 18:10 test: "Kernel helper didn't load: 8002D013" = MODULEMGR_OLD_LIB: the helper was still loaded from the run that crashed (a crash leaves kernel modules loaded until reboot). The app now detects this and uses the already-loaded helper. Also fixed the flickering list: the screen is now double-buffered (it was redrawn into the buffer on display).
 
 * **2026-12-03 18:10:** Crash fix (your 18:01 crash dump: prefetch abort, PC 0, right after loading the kernel helper, in the call to the helper). A program can only use a kernel module's functions if that module was loaded *before* the program; the app loads the helper later, so the call went to address 0. Fixed the way VitaShell does it: a small user module (`module/vitadrive_user.suprx`) is loaded after the helper and passes the calls on; the app links to it weakly. Also fixed the VPK install error 0x8010113D (icon was a 4-bit PNG; the Vita needs 8-bit).
 

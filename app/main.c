@@ -58,7 +58,15 @@ static int fmt(char* out, unsigned size, const char* f, ...)
 enum { WHITE = 0xFFFFFFFF, GREY = 0xFF909090, GREEN = 0xFF60D060, RED = 0xFF6060FF,
        YELLOW = 0xFF40D0F0, CYAN = 0xFFE0C040, BG = 0xFF201812, SEL = 0xFF5A3A20 };
 
-static uint32_t* sFb;
+static uint32_t* sFb;           // the buffer being drawn (not on screen)
+static uint32_t* sBuffers[2];
+static int sBack;
+
+static void clearScreen(uint32_t c)
+{
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        sFb[i] = c;
+}
 
 static void fillRect(int x, int y, int w, int h, uint32_t c)
 {
@@ -92,12 +100,10 @@ static void textf(int col, int row, uint32_t color, const char* f, ...)
     text(col, row, color, buf);
 }
 
-static int initScreen(void)
+/// Shows the finished buffer at the next vblank and draws into the other one,
+/// so a half-drawn screen is never displayed (no flicker).
+static void present(void)
 {
-    SceUID block = sceKernelAllocMemBlock("vitadrive_fb", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, FB_SIZE, NULL);
-    if (block < 0)
-        return block;
-    sceKernelGetMemBlockBase(block, (void**)&sFb);
     SceDisplayFrameBuf fb;
     memset(&fb, 0, sizeof(fb));
     fb.size = sizeof(fb);
@@ -106,7 +112,26 @@ static int initScreen(void)
     fb.pixelformat = SCE_DISPLAY_PIXELFORMAT_A8B8G8R8;
     fb.width = SCREEN_W;
     fb.height = SCREEN_H;
-    return sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
+    sceDisplayWaitVblankStart();
+    sBack ^= 1;
+    sFb = sBuffers[sBack];
+}
+
+static int initScreen(void)
+{
+    for (int i = 0; i < 2; i++)
+    {
+        SceUID block = sceKernelAllocMemBlock(i ? "vitadrive_fb1" : "vitadrive_fb0", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, FB_SIZE, NULL);
+        if (block < 0)
+            return block;
+        sceKernelGetMemBlockBase(block, (void**)&sBuffers[i]);
+    }
+    sBack = 0;
+    sFb = sBuffers[0];
+    clearScreen(BG);
+    present();
+    return 0;
 }
 
 // ---- images ----------------------------------------------------------------
@@ -173,7 +198,8 @@ static void scanImages(void)
 
 // ---- USB -------------------------------------------------------------------
 static SceUID sKernelMod = -1;
-static SceUID sUserMod = -1;    // bridge to the helper's syscalls (see user/)
+static SceUID sUserMod = -1;
+static int sKernelResident;     // helper was already loaded (e.g. left after a crash): keep it    // bridge to the helper's syscalls (see user/)
 static int sMounted;
 static char sMountedName[NAME_LEN];
 static const char* sMountedAs = "";
@@ -229,22 +255,34 @@ static void saveLog(void)
 
 static int loadKernel(void)
 {
-    if (sKernelMod >= 0)
+    if (sKernelMod >= 0 || sKernelResident)
         return 0;
     SceUID mod = taiLoadStartKernelModule(KERNEL_PATH, 0, NULL, 0);
-    if (mod < 0)
+    if (mod == (SceUID)0x8002D013)
+    {
+        // SCE_KERNEL_ERROR_MODULEMGR_OLD_LIB: its library is already
+        // registered, i.e. the helper is still loaded from an earlier run that
+        // didn't unload it. Use that one (a reboot clears it).
+        status("Kernel helper already loaded (from earlier): using it");
+        sKernelResident = 1;
+    }
+    else if (mod < 0)
     {
         status("Kernel helper didn't load: %08X", mod);
         return mod;
     }
-    sKernelMod = mod;
+    else
+        sKernelMod = mod;
     SceUID um = sceKernelLoadStartModule(USER_PATH, 0, NULL, 0, NULL, NULL);
     if (um < 0)
     {
         status("Bridge module didn't load: %08X", um);
-        int res = 0;
-        taiStopUnloadKernelModule(sKernelMod, 0, NULL, 0, NULL, &res);
-        sKernelMod = -1;
+        if (sKernelMod >= 0)
+        {
+            int res = 0;
+            taiStopUnloadKernelModule(sKernelMod, 0, NULL, 0, NULL, &res);
+            sKernelMod = -1;
+        }
         return um;
     }
     sUserMod = um;
@@ -322,7 +360,7 @@ static void unmountImage(void)
 // ---- UI --------------------------------------------------------------------
 static void draw(void)
 {
-    fillRect(0, 0, SCREEN_W, SCREEN_H, BG);
+    clearScreen(BG);
     textf(1, 0, CYAN, "VitaDrive %s  (USB image mounter test)", APP_VERSION);
     text(1, 1, GREY, "Images in ux0:images/");
 
@@ -403,7 +441,7 @@ int main(void)
             sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
 
         draw();
-        sceDisplayWaitVblankStart();
+        present();
     }
     unmountImage();
     return 0;
