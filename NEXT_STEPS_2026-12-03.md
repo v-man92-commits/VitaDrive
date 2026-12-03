@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-03 22:20)
+# VitaDrive: next steps (updated 2026-12-04 07:20)
 
 ## Where things stand
 
@@ -9,7 +9,7 @@
 | USB route (feasibility) | **FAT32 image mounts as a USB disk (log 18:32: the PC read the boot sector, FATs and root folder).** 4 GB FAT32 IMAGE_02.img also mounts (Windows read it and wrote its dirty flag). **The built-in driver's CD-ROM mode fails before it even opens the file (start error 80244116)**, so CD/DVD needs stage 2 (own USB driver). **FATX (IMAGE_03) mounts with the size fix** (log 19:20); ✅ **FATXplorer works with it** (19:39); the original Xbox is still to check. The Vita's built-in USB storage driver (VitaShell's USB mode) serves a file path as a USB disk (type 0) or CD-ROM (type 5). |
 | Stage 1 test build | `VitaDrive.vpk` (app + kernel helper). Host tests pass (22 checks); every system function it calls is in the VitaSDK NID database. No emulator test possible: Vita3K can't run taiHEN/kernel plugins or USB. |
 
-## To do now (you): test stage 2 (build 03Dec-22xx)
+## To do now (you): test stage 2 (build 04Dec-07xx)
 
 Restart the Vita first, install VitaDrive.vpk. ✕ now uses VitaDrive's own USB driver.
 1. **FAT32 image, ✕:** drive appears on Windows? Copy a file on/off, eject from Windows (should work now), ✕ to reinsert, ○ to unmount. Speed?
@@ -52,6 +52,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 07:20:** Your test (build 03Dec-2212): Windows played the connect sound but no drive appeared. The log shows why: the host did configure the device (the driver's attach callback ran, high speed), but "USB thread: ffffffff": the thread that answers the PC couldn't be created, because ImageDisk creates it during the first mount, inside a syscall from the app. Now the thread is created when the module loads and waits until the first mount wakes it, and the syscalls switch to kernel context (ENTER_SYSCALL) as other Vita plugins do.
 
 * **2026-12-03 22:20:** **Stage 2 test build**: VitaDrive's own USB drive driver. `vitadrive_msc.skprx` = TinyUSB's MSC class (DSPicoDrive's patched copy) + DSPicoDrive's ImageDisk/OpticalDrive (unchanged, vendored) on the Vita's SceUdcd (vd_usbd.c, modelled on xerpi's udcd-uvc), images read/written with kernel file I/O (vd_files.c: one file, or a BIN/CUE's .bin files back to back, each padded to 512 bytes like DSPicoDrive). App: lists .cue sheets (hides their .bin/.cdt), mounts through the new driver (✕ / △), status line (USB state, MB read/written, errors), reinsert after eject, unmount guard. Host tests: whole stack with a fake USB host (27 checks: disk read/write, ISO as CD/DVD, two-file BIN/CUE TOC and READ CD across files). Toolchain checks: all imports in the NID db. Not testable here: the SceUdcd part (needs the Vita).
 

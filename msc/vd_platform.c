@@ -31,28 +31,59 @@ void rtos_unlockMutex(rtos_mutex_t* m)
     ksceKernelUnlockMutex(m->id, 1);
 }
 
+// ImageDisk starts its USB thread on the first mount, which happens in a
+// syscall from the app; creating a kernel thread there failed on the Vita
+// (test 04 Dec: "USB thread: ffffffff", so nothing answered the PC). The
+// thread is therefore created at module start and waits until ImageDisk
+// "creates" and wakes it.
+static SceUID sThreadEvf = -1, sThreadId = -1;
+static void (*sThreadFn)(void*);
+static void* sThreadArg;
+
 static int threadEntry(SceSize args, void* argp)
 {
-    rtos_thread_t* t = *(rtos_thread_t**)argp;
-    (void)args;
-    t->fn(t->arg);
-    return 0;
+    (void)args; (void)argp;
+    unsigned int bits = 0;
+    ksceKernelWaitEventFlag(sThreadEvf, 3, SCE_EVENT_WAITOR | SCE_EVENT_WAITCLEAR_PAT, &bits, NULL);
+    if ((bits & 1) && sThreadFn)
+        sThreadFn(sThreadArg);
+    return ksceKernelExitDeleteThread(0);
+}
+
+int vdplatform_startThread(void)
+{
+    sThreadEvf = ksceKernelCreateEventFlag("vd_usb_start", 0, 0, NULL);
+    if (sThreadEvf < 0)
+        return sThreadEvf;
+    sThreadId = ksceKernelCreateThread("vd_usb_thread", threadEntry, 0x3C, 0x8000, 0, 0x10000, NULL);
+    vdlog("USB thread: %x", sThreadId);
+    if (sThreadId < 0)
+        return sThreadId;
+    return ksceKernelStartThread(sThreadId, 0, NULL);
+}
+
+/// Module stop: lets a thread that was never woken end.
+void vdplatform_stopThread(void)
+{
+    if (sThreadEvf >= 0 && !sThreadFn)
+        ksceKernelSetEventFlag(sThreadEvf, 2);
 }
 
 void rtos_createThread(rtos_thread_t* t, int priority, void (*fn)(void*), void* arg, u32* stack, u32 stackSize)
 {
-    (void)priority; (void)stack; (void)stackSize;   // our own stack; priority as udcd-uvc's thread
+    (void)priority; (void)stack; (void)stackSize;
     t->fn = fn;
     t->arg = arg;
-    t->id = ksceKernelCreateThread("vd_usb_thread", threadEntry, 0x3C, 0x8000, 0, 0x10000, NULL);
-    if (t->id < 0)
-        vdlog("USB thread: %08x", t->id);
+    t->id = sThreadId;
+    sThreadFn = fn;
+    sThreadArg = arg;
 }
 
 void rtos_wakeupThread(rtos_thread_t* t)
 {
-    if (t->id >= 0)
-        ksceKernelStartThread(t->id, sizeof(t), &t);
+    (void)t;
+    if (sThreadEvf >= 0)
+        ksceKernelSetEventFlag(sThreadEvf, 1);
 }
 
 // ---- image files ---------------------------------------------------------------

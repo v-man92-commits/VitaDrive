@@ -15,6 +15,18 @@
 #include "vd_usbd.h"
 #include "vd_log.h"
 #include "vd_msc_api.h"
+#include <psp2kern/kernel/cpu.h>
+
+extern "C" int vdplatform_startThread(void);
+extern "C" void vdplatform_stopThread(void);
+
+// Syscalls run in the app's context; switch to kernel context while in them.
+struct SyscallScope
+{
+    uint32_t state;
+    SyscallScope() { ENTER_SYSCALL(state); }
+    ~SyscallScope() { EXIT_SYSCALL(state); }
+};
 
 extern "C" const VdFileIo gKernelIo;
 
@@ -39,6 +51,7 @@ extern "C" void vd_frameTick(void)
 
 extern "C" int vdMscMount(const VdMscMountArgs* userArgs)
 {
+    SyscallScope scope;
     ksceKernelLockMutex(sLock, 1, NULL);
     int result;
     if (sFileCount)
@@ -82,6 +95,7 @@ extern "C" int vdMscMount(const VdMscMountArgs* userArgs)
 
 extern "C" int vdMscUnmount(void)
 {
+    SyscallScope scope;
     ksceKernelLockMutex(sLock, 1, NULL);
     u32 r = vdmount_unmount();
     closeFiles();
@@ -92,11 +106,13 @@ extern "C" int vdMscUnmount(void)
 
 extern "C" int vdMscReload(void)
 {
+    SyscallScope scope;
     return imageDisk_reload() == MOUNT_RESULT_OK ? 0 : VD_MSC_NOT_MOUNTED;
 }
 
 extern "C" int vdMscGetStatus(VdMscStatus* userStatus)
 {
+    SyscallScope scope;
     VdMscStatus st;
     memset(&st, 0, sizeof(st));
     st.version = VD_MSC_API_VERSION;
@@ -131,6 +147,7 @@ extern "C" int vdMscGetStatus(VdMscStatus* userStatus)
 
 extern "C" int vdMscGetLog(char* userBuf, int size)
 {
+    SyscallScope scope;
     return vdlog_copyToUser(userBuf, size);
 }
 
@@ -146,6 +163,8 @@ extern "C" int module_start(SceSize args, void* argp)
     imageDisk_setStatus(&sStatus);
     if (vdusb_init() < 0)
         vdlog("USB driver not available");
+    if (vdplatform_startThread() < 0)
+        vdlog("USB thread not started");
     return SCE_KERNEL_START_SUCCESS;
 }
 
@@ -155,6 +174,7 @@ extern "C" int module_stop(SceSize args, void* argp)
     vdmount_unmount();
     closeFiles();
     vdusb_requestStop();
+    vdplatform_stopThread();
     ksceKernelDelayThread(200 * 1000);   // let the USB thread end
     vdusb_term();
     return SCE_KERNEL_STOP_SUCCESS;
