@@ -454,7 +454,7 @@ static void draw(void)
     int first = sStatusCount > STATUS_SHOW ? sStatusCount - STATUS_SHOW : 0;
     for (int i = first; i < sStatusCount; i++)
         text(1, r + 3 + i - first, WHITE, sStatus[i]);
-    text(1, ROWS - 2, GREY, "X: disk  []: disk+size fix  /\\: CD-ROM  O: unmount");
+    text(1, ROWS - 2, GREY, "X: mount as disk  []: force size fix  /\\: CD-ROM  O: unmount");
     text(1, ROWS - 1, GREY, "SELECT: save log  R: rescan  START: exit");
 }
 
@@ -484,7 +484,8 @@ int main(void)
         if (down & SCE_CTRL_DOWN && sCursor + 1 < sImageCount)
             sCursor++;
         if (down & SCE_CTRL_CROSS && sImageCount)
-            mountImage(&sImages[sCursor], 0, 0);
+            // non-FAT images (FATX, MBR, raw) get the size fix automatically
+            mountImage(&sImages[sCursor], 0, sImages[sCursor].info.kind != VD_KIND_FAT);
         if (down & SCE_CTRL_SQUARE && sImageCount)
             mountImage(&sImages[sCursor], 0, 1);
         if (down & SCE_CTRL_TRIANGLE && sImageCount)

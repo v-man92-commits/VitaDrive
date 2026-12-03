@@ -42,6 +42,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 
 ## Change log
 
+* **2026-12-03 19:00:** Your 18:55 log (build 03Dec-1851): **FAT16 (512 MB IMAGE_01) and FAT32 (4 GB IMAGE_02) mount**, and mounting works again after a failed mount (the MTP fix). IMAGE_03 (FATX) failed with 80244112, but it was mounted with ✕, i.e. without the size fix; the log has no □ attempt. ✕ now applies the size fix automatically to anything that isn't a FAT/exFAT image, so FATX gets it without having to remember □.
+
 * **2026-12-03 18:55:** Your 18:51 log (build 03Dec-1845): after the first failed mount every start failed with 80243002 and VitaShell's USB didn't work until a reboot. Cause: that build kept the Vita's own USB (MTP) stopped until VitaDrive exited through START; the stop/restart cycle is what resets the USB controller, and closing the app another way left MTP off. Back to VitaShell's way: MTP stopped for each mount and restarted after it (also after a failed mount); the system's USB takeover stays locked while the app is open; the PS button is locked while an image is mounted. Status line now puts the result codes before the (possibly long) file name.
 
 * **2026-12-03 18:50:** Your 18:45 log is from the build before the 18:40 one (its status lines still run into each other, which the 18:40 build fixed) and the helper was still loaded from an earlier crash (no reboot). The app now shows its build time in the title bar and in the log (e.g. "build 03Dec-1850"), so it's clear which build ran.

@@ -14,8 +14,8 @@ the one VitaShell's USB mode uses) to share one image file at a time:
 
 | Button | Mounts the selected image as |
 |---|---|
-| ✕ | USB disk (FAT/exFAT images, read/write) |
-| □ | USB disk with the size fix (FATX, MBR/GPT, raw images) |
+| ✕ | USB disk (read/write); FATX, MBR/GPT and raw images get the size fix automatically |
+| □ | USB disk, size fix forced (even for FAT images) |
 | △ | CD-ROM drive (ISO, with the size fix) |
 | ○ | unmount |
 | SELECT | save the log (it is also saved after every mount) |
