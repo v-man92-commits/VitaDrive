@@ -90,7 +90,9 @@ static uint8_t sCtlBuf[64] __attribute__((aligned(64)));
 static volatile int sInBusy, sOutBusy, sInStalled, sOutStalled;
 static volatile int sInRc, sOutRc, sInLen, sOutLen;
 static uint8_t* sOutDest;
-static uint16_t sOutWant;           // what TinyUSB asked for (the request may be bigger)
+static uint16_t sOutWant;
+static uint32_t sInCmdBytes;        // data sent to the host for the current command
+static uint32_t sLastInLen;         // length of the last IN transfer           // what TinyUSB asked for (the request may be bigger)
 static unsigned sTrace;             // the first USB events are logged one by one
 #define TRACE_MAX 80
 #define TRACE(...) do { if (sTrace < TRACE_MAX) { sTrace++; vdlog(__VA_ARGS__); } } while (0)
@@ -267,6 +269,9 @@ bool usbd_edpt_xfer(uint8_t rhport, uint8_t ep, uint8_t* buf, uint16_t len)
         sInReq.size = len;
         sInReq.onComplete = inDone;
         sInBusy = 1;
+        sLastInLen = len;
+        if (!(len == 13 && buf[0] == 'U' && buf[1] == 'S' && buf[2] == 'B' && buf[3] == 'S'))
+            sInCmdBytes += len;
         r = ksceUdcdReqSend(&sInReq);
         if (r < 0)
             sInBusy = 0;
@@ -313,16 +318,49 @@ bool usbd_edpt_busy(uint8_t rhport, uint8_t ep)
     return (ep & 0x80) ? sInBusy : sOutBusy;
 }
 
+// SceUdcd doesn't tell us when the host clears a halt (CLEAR_FEATURE): test
+// 04 Dec 07:47 - after TinyUSB stalled the IN endpoint (the host asked for more
+// than a command returns, e.g. READ FORMAT CAPACITIES), the status never
+// followed and Windows gave up. So, as TinyUSB does for the CXD56 (whose stack
+// doesn't forward ClearFeature either), the IN endpoint is treated as cleared
+// straight away and the status is queued:
+//  * if the data already ended with a short packet, that ends the data stage
+//    for the host, so no stall is needed at all (as Linux's USB gadget does);
+//  * otherwise the endpoint is stalled and the status waits behind it.
+static void queueClearHalt(uint8_t ep)
+{
+    SceUdcdEP0DeviceRequest req;
+    req.bmRequestType = 0x02;
+    req.bRequest = 0x01;
+    req.wValue = 0;
+    req.wIndex = ep;
+    req.wLength = 0;
+    queueControl(&req);
+}
+
 void usbd_edpt_stall(uint8_t rhport, uint8_t ep)
 {
     (void)rhport;
     if (ep & 0x80)
+    {
+        uint32_t mps = sHighSpeed ? 512 : 64;
+        int shortEnded = sInCmdBytes > 0 && (sLastInLen % mps) != 0;
         sInStalled = 1;
-    else
-        sOutStalled = 1;
+        if (!shortEnded)
+        {
+            sStats.stalls++;
+            int r = ksceUdcdStall(&sEndpoints[1]);
+            TRACE("stall ep 81 -> %x", r);
+        }
+        else
+            TRACE("short data ended the transfer: no stall needed");
+        queueClearHalt(EP_IN);
+        return;
+    }
+    sOutStalled = 1;
     sStats.stalls++;
-    int r = ksceUdcdStall(epFor(ep));
-    TRACE("stall ep %02x -> %x", ep, r);
+    int r = ksceUdcdStall(&sEndpoints[2]);
+    TRACE("stall ep 02 -> %x", r);
 }
 
 void usbd_edpt_clear_stall(uint8_t rhport, uint8_t ep)
@@ -538,8 +576,12 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
             ksceKernelDcacheInvalidateRange(sOutBounce, len ? len : 64);
             if (len)
                 memcpy(sOutDest, sOutBounce, len);
-            if (len == 31)
-                TRACE("  SCSI op %02x", sOutBounce[15]);
+            if (len == 31 && sOutBounce[0] == 'U' && sOutBounce[1] == 'S' && sOutBounce[2] == 'B' && sOutBounce[3] == 'C')
+            {
+                sInCmdBytes = 0;    // a new command
+                TRACE("  SCSI op %02x, host wants %u bytes", sOutBounce[15],
+                      sOutBounce[8] | (sOutBounce[9] << 8) | (sOutBounce[10] << 16) | ((unsigned)sOutBounce[11] << 24));
+            }
             mscd_xfer_cb(0, EP_OUT, XFER_RESULT_SUCCESS, (uint32_t)len);
         }
         else if (sOutRc != SCE_UDCD_RETCODE_CANCEL && sOutRc != SCE_UDCD_RETCODE_CANCEL_ALL)

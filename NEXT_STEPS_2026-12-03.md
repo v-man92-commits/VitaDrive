@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 07:50)
+# VitaDrive: next steps (updated 2026-12-04 08:00)
 
 ## Where things stand
 
@@ -52,6 +52,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 08:00:** Your log (build 04Dec-0742): commands now get through: Windows sent INQUIRY twice (answered), then READ FORMAT CAPACITIES; it asks for more bytes than that returns, so TinyUSB stalls the IN endpoint and waits for the host's CLEAR_FEATURE(HALT) before sending the status. SceUdcd never passes that request on, so the status was never sent and Windows reset the device (nothing in Disk Management). Same problem TinyUSB already works around for the CXD56: the halt is treated as cleared at once and the status queued; and when the data already ended with a short packet no stall is sent at all (as Linux's USB gadget does). Trace now also shows how many bytes the host asked for per command.
 
 * **2026-12-04 07:50:** Your log (build 04Dec-0712): progress: the USB thread runs and the PC configures the drive every time (high speed), then gives up and detaches; one stall per connection and nothing read. Most likely cause: the receive request for the PC's first command asked for exactly 31 bytes; PSP/Vita USB drivers receive bulk data in whole 512-byte packets. Now receives are made in 512-byte multiples. The log also traces the first 80 USB events of each connection (commands, transfers, stalls), so the next log shows exactly what happens.
 
