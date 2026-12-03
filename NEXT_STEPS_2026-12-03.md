@@ -43,7 +43,9 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 
 ## Change log
 
-* **2026-12-03 19:39:** Hardware: ✅ **FATX image works in FATXplorer** through VitaDrive. Left for stage 1: the original Xbox, and copying a file onto a FAT image from Windows.
+* **2026-12-03 19:41:** Hardware: ✅ **Writing works**: a file copied onto a FAT image from Windows was still there after unmounting and mounting again. Only the original Xbox test is left for stage 1.
+
+* **2026-12-03 19:39:** Hardware: ✅ **FATX image works in FATXplorer** through VitaDrive. Left for stage 1: the original Xbox.
 
 * **2026-12-03 19:20:** Your log (build 03Dec-1855): **FATX IMAGE_03 mounted with the size fix**: the driver's probe got the faked boot sector (524288 sectors = 256 MB, correct), accepted it, and from then on the PC read the real image (sector 0 is the FATX superblock again for the PC). Windows then kept re-reading sectors 0, 2 and 64 in a loop (396 reads, nothing further in): that's Windows probing a disk it can't recognise, as expected for FATX. FAT16 IMAGE_01 mounted again too. Stage 1 result so far: the built-in driver handles disk images (FAT16/32, FATX with the fix); discs need stage 2.
 
