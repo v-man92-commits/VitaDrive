@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-03 18:30)
+# VitaDrive: next steps (updated 2026-12-03 18:40)
 
 ## Where things stand
 
@@ -41,6 +41,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-03 18:40:** Your 18:31 crash (FAT32 mount after a failed ISO mount): the bridge lookup worked (its function addresses were in the dump), but after the failed ISO mount the app unloaded the bridge and then, on the next mount, skipped reloading it because the helper was still marked as loaded, so it called a cleared function pointer. Fixed: the bridge is reloaded for every mount, and the app refuses to mount (instead of crashing) if it isn't bound. The ISO failure's reason is in ux0:data/VitaDrive/log.txt.
 
 * **2026-12-03 18:30:** Your 18:15 crash (mounting an ISO): same place, address 0, now in the call to the bridge module. Linking to the bridge weakly (VitaShell's method) didn't get resolved after the bridge loaded. The app now looks the bridge's three functions up by NID with taiGetModuleExportFunc after loading it, and shows an error instead of crashing if they aren't found.
 

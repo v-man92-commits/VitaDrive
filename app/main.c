@@ -281,10 +281,14 @@ static void unloadKernel(void);
 
 static int loadKernel(void)
 {
+    if (sUserMod >= 0 && vdSetMode)
+        return 0;   // already loaded and bound
+    // The helper stays loaded if it was already there before (see below);
+    // the bridge is loaded again for every mount.
+    SceUID mod = (sKernelMod >= 0 || sKernelResident) ? 0 : taiLoadStartKernelModule(KERNEL_PATH, 0, NULL, 0);
     if (sKernelMod >= 0 || sKernelResident)
-        return 0;
-    SceUID mod = taiLoadStartKernelModule(KERNEL_PATH, 0, NULL, 0);
-    if (mod == (SceUID)0x8002D013)
+        ;
+    else if (mod == (SceUID)0x8002D013)
     {
         // SCE_KERNEL_ERROR_MODULEMGR_OLD_LIB: its library is already
         // registered, i.e. the helper is still loaded from an earlier run that
@@ -347,7 +351,7 @@ static void mountImage(const Image* im, int asCd, int anyImage)
     }
     char path[NAME_LEN + 16];
     fmt(path, sizeof(path), IMAGE_DIR "/%s", im->name);
-    if (loadKernel() < 0)
+    if (loadKernel() < 0 || !vdSetMode)
         return;
     vdSetMode(anyImage ? VD_MODE_ANY_IMAGE : VD_MODE_NORMAL);
 
