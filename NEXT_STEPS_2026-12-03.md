@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 10:55)
+# VitaDrive: next steps (updated 2026-12-04 11:00)
 
 ## Where things stand
 
@@ -15,13 +15,13 @@ Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through Vit
 
 ## To do now (you): test build 04Dec-10xx
 1. **Image creation:** create an image (web or later on the Vita). When done, the status line says e.g. "Created TEST.img in 0.8 s (quick)" or "(zero-filled)". Send that line and the size you made.
-2. **CD-Text:** mount the BIN/CUE, open it in a player that reads CD-Text (foobar2000, VLC, Exact Audio Copy; Windows Explorer and Media Player never show it), then press SELECT and send `ux0:data/VitaDrive/log.txt`, plus the status line from mounting ("CD-Text: N packs" or "No CD-Text..."). Which player did you use, and which disc (does it have a .cdt file)?
-3. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
-4. **Original Xbox** with a FATX image (✕) when you get to it.
+2. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
+3. **Original Xbox** with a FATX image (✕) when you get to it.
 
 ## Done: stage 2 checks
 - ✅ Web UI works well (04 Dec 10:41).
-- Image creation slow (10:41): see change log. CD-Text still not shown (10:41, player not known yet).
+- Image creation slow (10:41): see change log.
+- ✅ CD-Text works (10:48, build 04Dec-08xx).
 - ✅ Eject on the PC, then ✕ to reinsert (04 Dec 08:02).
 - Speed: 2.0 MB/s in TeraCopy (build 04Dec-0754): too slow, see change log.
 - CD-Text titles didn't show (build 04Dec-0754), see change log.
@@ -69,6 +69,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 11:00:** ✅ CD-Text confirmed working (your 10:48 message). The extra CD-Text log lines from the 10:55 build stay in as diagnostics.
 
 * **2026-12-04 10:55:** **Image creation:** it wrote zeros over the whole image, 1 MB per screen frame, so it ran at below the memory card's write speed (a few GB took minutes). Now it runs in its own thread and first tries the quick way: set the full size in one step, then blank only the first and last MB (partition tables / boot sectors; the PC formats the rest, as with any new disk). If the Vita refuses that, it falls back to writing zeros (at full card speed now). The status line reports the time and which way was used. **CD-Text:** the drive side passes its host test (READ TOC returns the packs), so the question is whether the Vita build gets the text and whether the PC asks for it. The log now records the CD-Text size when a disc mounts ("disc: N tracks, CD-Text X bytes") and every CD-Text request from the PC ("READ TOC CD-Text requested"), even after the 400-event trace limit.
 
