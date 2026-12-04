@@ -102,6 +102,9 @@ tests/run_tests.sh         # host tests: image detection, the USB drive stack wi
 python3 tools/check_imports.py <vita-headers> build/vitadrive.elf build/vitadrive_msc.elf
 ```
 
+`build.sh` also checks that every ELF segment starts on a page (`tools/check_segments.py`):
+the Vita loads segments at page boundaries, so a segment starting mid-page breaks data alignment.
+
 The app is built without newlib (only system libraries), which keeps it small.
 DSPicoDrive's web code is copied in with `tools/vendor_web.py`.
 

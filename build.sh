@@ -109,4 +109,5 @@ vita-pack-vpk -s "$B/param.sfo" -b "$B/eboot.bin" \
     -a "$B/vitadrive_mscuser.suprx=module/vitadrive_mscuser.suprx" \
     -a sce_sys/icon0.png=sce_sys/icon0.png \
     "$B/VitaDrive.vpk"
+python3 tools/check_segments.py "$B"/*.elf || { echo "segment alignment check failed"; exit 1; }
 echo "== done: $B/VitaDrive.vpk"

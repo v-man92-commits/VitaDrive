@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 12:00)
+# VitaDrive: next steps (updated 2026-12-04 13:20)
 
 ## Where things stand
 
@@ -14,6 +14,7 @@
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
 ## To do now (you)
+0. **Install this build (04Dec-13xx) and create an image on the Vita again** (START → Create...). Your crash was on build 04Dec-1110; the v0.1 build from 12:00 had the same bug, so don't publish that VPK: use this one for the release.
 1. **Original Xbox** with a FATX image (✕).
 2. Check the v0.1 release page on GitHub (notes + VitaDrive.vpk).
 
@@ -69,6 +70,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 13:20:** Your crash dumps (creating an image on the Vita, build 04Dec-1110): data abort on the "New image: name" screen, in the loop that trims spaces from the name. The compiler made it a NEON vector load that assumes the name buffer is 8-byte aligned; on the Vita it was at ...d3c (only 4-aligned). Root cause in Claude's self-built toolchain: the linker started the data segment mid-page (0x15074) and the Vita loads every segment at a page boundary, so all data in the app and modules sat 4 bytes off the alignment the compiler assumed. This build links with a script that starts the data segment on a page (as the official VitaSDK does), and the build now fails if any segment isn't page aligned (tools/check_segments.py; it flags the 1110 build). Two of the four dumps were .tmp files cut off mid-write and unreadable; the two complete ones are identical.
 
 * **2026-12-04 12:00:** **v0.1 release prep:** version 0.1 (title, web page, app info), "test" dropped; the □ built-in driver (stage 1) hidden (still in the source behind -DVD_STAGE1); footer shows SELECT: save log; a BIN/CUE is listed at its disc size (its .bin files) instead of the .cue's size, which also stops tiny .cue files being refused as "too small"; the web page says ux0:images and how creating works on the Vita. README rewritten with screenshots (the Vita screens rendered from VitaDrive's own drawing code, the web page from the host test server). Release notes: RELEASE_NOTES_v0.1.md.
 
