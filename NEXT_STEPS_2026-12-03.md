@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 13:20)
+# VitaDrive: next steps (updated 2026-12-04 15:55)
 
 ## Where things stand
 
@@ -14,6 +14,7 @@
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
 ## To do now (you)
+- **Write speed (build 04Dec-15xx):** stop the 28 GB copy, eject in Windows, unmount (○), exit VitaDrive, install the new VPK, **reboot the Vita** (the old USB module stays loaded until a reboot), then copy again (TeraCopy can skip files already copied). Note the MB/s, and after the copy: eject, unmount, mount again, check files (TeraCopy "Verify" is best).
 0. **Install this build (04Dec-13xx) and create an image on the Vita again** (START → Create...). Your crash was on build 04Dec-1110; the v0.1 build from 12:00 had the same bug, so don't publish that VPK: use this one for the release.
 1. **Original Xbox** with a FATX image (✕).
 2. Check the v0.1 release page on GitHub (notes + VitaDrive.vpk).
@@ -71,6 +72,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 15:55:** **Write speed.** Copying 28 GB onto the 32 GB Ventoy image ran at 0-290 KB/s (15:35). Every 32 KB piece from the PC was written to the memory card on its own, and the next piece waited for it; the card is far slower with small writes (image creation with 4 MB writes: ~10 MB/s). Now the USB module collects pieces that follow on from each other in a 1 MB write cache and writes them as one. Held data is written out before anything that could depend on it: a read overlapping it, a write elsewhere, any other command from the PC (sync cache, eject, test unit ready, ...), 100 ms without writes, a disconnect, unmounting. While data is held the drive reports "not safe to unmount" like unsynced writes. A failed deferred write counts as an I/O error. Host tests: 2 MB sequential = 8 card writes instead of 64, overlapping reads see new data, 600 random reads/writes checked against a model, everything on the card after unmount; breaking the overlap flush on purpose makes 3 checks fail.
 
 * **2026-12-04 14:05:** Each image type has its own colour in the list (and in the details line): discs warm (ISO yellow, UDF tan, Xbox game disc lime, Audio CD pink, mixed-mode orange, data CD pale yellow), PC disks white/blue (FAT12 grey-blue, FAT16 white, FAT32 light blue, exFAT blue, NTFS lavender), Xbox green (FATX green, Xbox HDD teal, XTAF bright green), partitioned salmon (MBR) / aqua (GPT), blank grey, unknown or broken red. README screenshots updated.
 

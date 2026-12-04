@@ -1,3 +1,4 @@
+#include <algorithm>
 // The VitaDrive USB storage stack end to end on the host: TinyUSB's MSC class
 // (DSPicoDrive's patched copy) + ImageDisk + OpticalDrive + vd_files/vd_mount,
 // driven by a fake USB host. Only vd_usbd.c (SceUdcd) is Vita-only.
@@ -19,6 +20,10 @@
 int gFails, gPasses;
 #define CHECK(c, ...) do { if (c) gPasses++; else { gFails++; printf("  FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 extern const VdFileIo gHostIo;
+static unsigned gPwrites;   // writes that reach the "card"
+static int countPread(int fd, void* b, uint32_t len, uint64_t off) { return gHostIo.pread(fd, b, len, off); }
+static int countPwrite(int fd, const void* b, uint32_t len, uint64_t off) { gPwrites++; return gHostIo.pwrite(fd, b, len, off); }
+static const VdFileIo gCountingIo = { countPread, countPwrite };
 
 // ---- fake device controller + host (as DSPicoDrive's cdda_test) --------------
 extern "C" {
@@ -105,7 +110,9 @@ static std::vector<u8> pattern(size_t n, u32 seed) { std::vector<u8> v(n); for (
 
 int main()
 {
-    vdfiles_setIo(&gHostIo);
+    vdfiles_setIo(&gCountingIo);
+    static u8 cache[256 * 1024];
+    vdfiles_setCache(cache, sizeof cache);
     imageDisk_init();
     mscd_init();
     u8 itf[9 + 7 + 7] = { 9, 4, 0, 0, 2, 8, 6, 0x50, 0, 7, 5, 0x81, 2, 0, 2, 0, 7, 5, 0x02, 2, 0, 2, 0 };
@@ -133,6 +140,7 @@ int main()
         u8 wr[10] = { 0x2A }; be32(wr + 2, 2000); wr[8] = 16;
         command(wr, 10, 16 * 512, false, &st, wdata.data());
         CHECK(st == 0, "write10 status %d", st);
+        CHECK(vdfiles_flush(), "flush (the USB layer does this on the next command / when idle)");
         std::vector<u8> back(16 * 512);
         CHECK(pread(files[0].fd, back.data(), back.size(), 2000 * 512) == (ssize_t)back.size() && back == wdata, "write reached the file");
         u8 ms[6] = { 0x1A, 0, 0x3F, 0, 192, 0 };
@@ -142,6 +150,76 @@ int main()
         d = command(bad, 10, 1024, true, &st);
         CHECK(st == 1, "read past the end fails (st %d)", st);
         CHECK(vdmount_unmount() == MOUNT_RESULT_OK, "unmount disk");
+        close(files[0].fd);
+    }
+
+    // ---- write combining (vd_files.c) ------------------------------------------------------
+    {
+        const u32 SECTORS = 8192;                       // 4 MB image
+        auto model = pattern(SECTORS * 512, 21);
+        std::string path = writeFile("wc.img", model);
+        VdFile files[1] = { openFile(path, true) };
+        VdMountRequest req = {}; req.media = MOUNT_MEDIA_DISK;
+        CHECK(vdmount_mount(files, 1, &req) == MOUNT_RESULT_OK, "mount for write combining");
+        clearUnitAttention();
+        auto wr = [&](u32 lba, u32 n, const u8* data) {
+            u8 c[10] = { 0x2A }; be32(c + 2, lba); c[7] = (u8)(n >> 8); c[8] = (u8)n;
+            command(c, 10, n * 512, false, &st, data);
+            return st;
+        };
+        auto rd = [&](u32 lba, u32 n) {
+            u8 c[10] = { 0x28 }; be32(c + 2, lba); c[7] = (u8)(n >> 8); c[8] = (u8)n;
+            return command(c, 10, n * 512, true, &st);
+        };
+        // 2 MB sequential in 64 KB commands (TinyUSB passes them on in 32 KB pieces)
+        gPwrites = 0;
+        auto big = pattern(2 << 20, 22);
+        bool ok = true;
+        for (u32 i = 0; i < 32; i++)
+            ok = ok && wr(i * 128, 128, &big[i * 65536]) == 0;
+        CHECK(vdfiles_flush(), "flush");
+        memcpy(&model[0], big.data(), big.size());
+        CHECK(ok && gPwrites <= 9, "2 MB sequential: %u card writes (was 64 without combining)", gPwrites);
+        std::vector<u8> file(model.size());
+        CHECK(pread(files[0].fd, file.data(), file.size(), 0) == (ssize_t)file.size() && file == model, "sequential data on the card");
+        // a read overlapping held data sees it
+        auto w1 = pattern(40 * 512, 23);
+        wr(5000, 40, w1.data());
+        memcpy(&model[5000 * 512], w1.data(), w1.size());
+        CHECK(vdfiles_pending() == 40 * 512, "held, not yet written (%u)", vdfiles_pending());
+        auto d = rd(5020, 30);
+        CHECK(st == 0 && !memcmp(d.data(), &model[5020 * 512], 30 * 512), "overlapping read returns the new data");
+        CHECK(vdfiles_pending() == 0, "overlapping read wrote it out first");
+        // a read elsewhere leaves held data alone
+        wr(6000, 8, w1.data());
+        memcpy(&model[6000 * 512], w1.data(), 8 * 512);
+        d = rd(100, 4);
+        CHECK(st == 0 && !memcmp(d.data(), &model[100 * 512], 4 * 512) && vdfiles_pending() == 8 * 512, "unrelated read: still held");
+        // random reads and writes against a model, then unmount: everything on the card
+        u32 seed = 12345;
+        auto rnd = [&](u32 n) { seed = seed * 1103515245u + 12345u; return (seed >> 8) % n; };
+        ok = true;
+        for (int op = 0; op < 600 && ok; op++)
+        {
+            u32 n = 1 + rnd(256), lba = rnd(SECTORS - n);
+            if (rnd(100) < 50)   // runs of following writes, like a file copy
+                lba = (u32)std::min<u64>(SECTORS - n, (u64)rnd(4) * 1024 + (u32)op % 8 * 256);
+            if (rnd(3))
+            {
+                auto w = pattern(n * 512, (u32)op + 100);
+                ok = wr(lba, n, w.data()) == 0;
+                memcpy(&model[(size_t)lba * 512], w.data(), w.size());
+            }
+            else
+            {
+                d = rd(lba, n);
+                ok = st == 0 && !memcmp(d.data(), &model[(size_t)lba * 512], (size_t)n * 512);
+            }
+        }
+        CHECK(ok, "600 random reads/writes match the model");
+        CHECK(vdmount_unmount() == MOUNT_RESULT_OK, "unmount");
+        CHECK(pread(files[0].fd, file.data(), file.size(), 0) == (ssize_t)file.size() && file == model, "after unmount the card has every write");
+        CHECK(vdfiles_writeErrors() == 0, "no deferred write errors");
         close(files[0].fd);
     }
 

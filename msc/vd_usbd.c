@@ -17,6 +17,7 @@
 #include "device/usbd_pvt.h"
 #include "device/dcd.h"
 #include "vd_usbd.h"
+#include "vd_files.h"
 #include "vd_log.h"
 
 #define DRIVER_NAME "VITADRIVE"
@@ -532,6 +533,8 @@ static void cancelAll(void)
 
 // One round of USB work: waits up to timeout_ms for something to happen and
 // hands it to TinyUSB. ImageDisk's USB thread calls this forever.
+static SceInt64 sLastOut;   // last OUT transfer (data from the PC)
+
 void tud_task_ext(uint32_t timeout_ms, bool in_isr)
 {
     (void)in_isr;
@@ -545,6 +548,9 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
         nextTick = now + 100000;
         vd_frameTick();
     }
+    // write out held writes once the PC has paused for 100 ms (vd_files.c)
+    if (vdfiles_pending() && now - sLastOut > 100000)
+        vdfiles_flush();
     unsigned int bits = 0;
     SceUInt timeout = (timeout_ms > 100 ? 100 : timeout_ms) * 1000;
     int r = ksceKernelWaitEventFlag(sEvf, EV_ALL, SCE_EVENT_WAITOR | SCE_EVENT_WAITCLEAR_PAT, &bits, &timeout);
@@ -556,6 +562,7 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
     {
         sStats.detached++;
         sAttached = 0;
+        vdfiles_flush();
         cancelAll();
         mscd_reset(0);
         vdlog("host detached");
@@ -588,6 +595,7 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
     if ((bits & EV_OUT_DONE) && sOutBusy)
     {
         sOutBusy = 0;
+        sLastOut = ksceKernelGetSystemTimeWide();
         int len = sOutLen;
         TRACE("OUT done rc %d len %d%s", sOutRc, len,
               len == 31 && sOutBounce[0] == 'U' && sOutBounce[1] == 'S' && sOutBounce[2] == 'B' && sOutBounce[3] == 'C' ? " (CBW)" : "");
@@ -602,6 +610,16 @@ void tud_task_ext(uint32_t timeout_ms, bool in_isr)
             {
                 sInCmdBytes = 0;    // a new command
                 sLastOp = sOutBounce[15];
+                // Any command but a read or write (sync cache, eject, test unit
+                // ready, ...) gets the held writes on the card first.
+                switch (sOutBounce[15])
+                {
+                case 0x28: case 0xA8: case 0x88: case 0xBE: case 0xB9:   // reads (flush if they overlap)
+                case 0x2A: case 0xAA: case 0x8A:                         // writes
+                    break;
+                default:
+                    vdfiles_flush();
+                }
                 TRACE("  SCSI op %02x, host wants %u bytes", sOutBounce[15],
                       sOutBounce[8] | (sOutBounce[9] << 8) | (sOutBounce[10] << 16) | ((unsigned)sOutBounce[11] << 24));
                 // CD-Text requests are always logged (they come long after the trace limit)

@@ -37,6 +37,12 @@ void vdfiles_clear(void);
 /// padding up to its last sector) read as zeros; writes there are dropped.
 bool vdfiles_read(uint32_t sector, uint32_t count, void* buffer);
 bool vdfiles_write(uint32_t sector, uint32_t count, const void* buffer);
+/// Write combining (vd_files.c): consecutive writes are held in `buffer` and
+/// written as one. NULL turns it off (every write goes straight to the file).
+void vdfiles_setCache(void* buffer, uint32_t size);
+bool vdfiles_flush(void);           // writes out what's held; false on a write error
+uint32_t vdfiles_pending(void);     // bytes held, not yet in the file
+uint32_t vdfiles_writeErrors(void); // held writes that failed later (already acknowledged)
 #ifdef __cplusplus
 }
 #endif

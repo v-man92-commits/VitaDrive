@@ -121,10 +121,11 @@ extern "C" int vdMscGetStatus(VdMscStatus* userStatus)
     st.readOnly = sStatus.readOnly;
     st.hostPrevent = sStatus.hostPrevent;
     st.hostEjected = sStatus.hostEjected;
-    st.writesSinceSync = sStatus.writesSinceSync;
+    // writes still held in the write-combining cache aren't on the card yet
+    st.writesSinceSync = sStatus.writesSinceSync + (vdfiles_pending() ? 1 : 0);
     st.sectorsRead = sStatus.sectorsRead;
     st.sectorsWritten = sStatus.sectorsWritten;
-    st.ioErrors = sStatus.ioErrors;
+    st.ioErrors = sStatus.ioErrors + vdfiles_writeErrors();
     st.scsiRefused = sStatus.scsiRefused;
     st.lastRefusedOp = sStatus.lastRefusedOp;
     st.lastRefusedSense = sStatus.lastRefusedSense;
@@ -154,12 +155,28 @@ extern "C" int vdMscGetLog(char* userBuf, int size)
     return vdlog_copyToUser(userBuf, size);
 }
 
+#define VD_WRITE_CACHE (1024 * 1024)
+static SceUID sWriteCache = -1;
+
 extern "C" int _start(SceSize, void*) __attribute__((weak, alias("module_start")));
 extern "C" int module_start(SceSize args, void* argp)
 {
     (void)args; (void)argp;
     vdlog("VitaDrive USB drive module %s", VD_MSC_VERSION);
     vdfiles_setIo(&gKernelIo);
+    // write-combining cache (vd_files.c)
+    {
+        SceUID wc = ksceKernelAllocMemBlock("vd_write_cache", 0x1020D006, VD_WRITE_CACHE, NULL);
+        void* base = NULL;
+        if (wc >= 0 && ksceKernelGetMemBlockBase(wc, &base) >= 0)
+        {
+            sWriteCache = wc;
+            vdfiles_setCache(base, VD_WRITE_CACHE);
+            vdlog("write cache %u KB", VD_WRITE_CACHE / 1024);
+        }
+        else
+            vdlog("write cache not allocated (%08X): writes go straight to the card", wc);
+    }
     sLock = ksceKernelCreateMutex("vd_msc_api", 0, 0, NULL);
     rtos_createMutex(&gCardMutex);
     imageDisk_init();
@@ -176,6 +193,9 @@ extern "C" int module_stop(SceSize args, void* argp)
     (void)args; (void)argp;
     vdmount_unmount();
     closeFiles();
+    vdfiles_setCache(NULL, 0);
+    if (sWriteCache >= 0)
+        ksceKernelFreeMemBlock(sWriteCache);
     vdusb_requestStop();
     vdplatform_stopThread();
     ksceKernelDelayThread(200 * 1000);   // let the USB thread end
