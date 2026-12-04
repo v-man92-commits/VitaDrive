@@ -182,8 +182,10 @@ static void hideNamed(const char* name, void* ctx)
             sImages[i].hidden = 1;
 }
 
+static int sDetailFor = -1;
 static void scanImages(void)
 {
+    sDetailFor = -1;
     sImageCount = 0;
     sceIoMkdir(IMAGE_DIR, 0777);
     SceUID d = sceIoDopen(IMAGE_DIR);
@@ -781,6 +783,110 @@ static uint64_t freeBytes(void)
     return (uint64_t)info.free_size;
 }
 
+// ---- BIN/CUE file sets and image details -----------------------------------------
+#define CUE_FILES_MAX (VD_MAX_FILES + 1)
+typedef struct
+{
+    int count;
+    char names[CUE_FILES_MAX][NAME_LEN];
+    int deletable[CUE_FILES_MAX];   // next to the .cue and no other .cue uses it
+    uint64_t total;                  // bytes of the files that exist
+    int missing;
+} CueFiles;
+static CueFiles sCueFiles;     // the delete confirmation and vdapp_delete
+static CueFiles sDetailFiles;  // the details panel
+
+static int localName(const char* n)
+{
+    if (!n[0] || !strcmp(n, ".") || !strcmp(n, ".."))
+        return 0;
+    for (; *n; n++)
+        if (*n == '/' || *n == '\\' || *n == ':')
+            return 0;
+    return 1;
+}
+
+static void cueCollect(const char* name, void* ctx)
+{
+    CueFiles* cf = (CueFiles*)ctx;
+    if (cf->count < CUE_FILES_MAX)
+    {
+        fmt(cf->names[cf->count], NAME_LEN, "%s", name);
+        cf->deletable[cf->count] = localName(name);
+        cf->count++;
+    }
+}
+
+typedef struct { CueFiles* cf; } CueOther;
+static void cueOtherUses(const char* name, void* ctx)
+{
+    CueFiles* cf = ((CueOther*)ctx)->cf;
+    for (int i = 0; i < cf->count; i++)
+        if (vd_nameCompare(cf->names[i], name) == 0)
+            cf->deletable[i] = 0;
+}
+
+/// The files a .cue names, their total size, and which may be deleted with it.
+static void cueFilesOf(const char* cueName, CueFiles* cf)
+{
+    memset(cf, 0, sizeof(*cf));
+    vdcue_forEachFile(IMAGE_DIR, cueName, cueCollect, cf);
+    for (int i = 0; i < cf->count; i++)
+    {
+        char p[NAME_LEN + 16];
+        fmt(p, sizeof(p), IMAGE_DIR "/%s", cf->names[i]);
+        SceIoStat st;
+        if (sceIoGetstat(p, &st) < 0)
+            cf->missing++;
+        else
+            cf->total += (uint64_t)st.st_size;
+    }
+    CueOther o = { cf };
+    for (int j = 0; j < sImageCount; j++)
+        if (sImages[j].isCue && vd_nameCompare(sImages[j].name, cueName) != 0)
+            vdcue_forEachFile(IMAGE_DIR, sImages[j].name, cueOtherUses, &o);
+}
+
+// details of one image, worked out when the cursor rests on it
+static char sDetail[3][COLS + 1];
+
+static void makeDetail(int idx)
+{
+    if (sDetailFor == idx)
+        return;
+    sDetailFor = idx;
+    memset(sDetail, 0, sizeof(sDetail));
+    if (idx < 0 || idx >= sImageCount)
+        return;
+    const Image* im = &sImages[idx];
+    char size[16];
+    if (im->isCue)
+    {
+        CueFiles* cf = &sDetailFiles;
+        cueFilesOf(im->name, cf);
+        vd_formatSize(size, sizeof(size), cf->total);
+        fmt(sDetail[0], COLS + 1, "%s", im->info.name);
+        if (cf->missing)
+            fmt(sDetail[1], COLS + 1, "%d file%s named in the .cue, %d MISSING", cf->count, cf->count == 1 ? "" : "s", cf->missing);
+        else
+            fmt(sDetail[1], COLS + 1, "%d file%s (.bin/.cdt), %s in all", cf->count, cf->count == 1 ? "" : "s", size);
+        fmt(sDetail[2], COLS + 1, im->cueOk ? "X: mounts as a CD drive (audio tracks, CD-Text)" : "Can't be mounted: fix the .cue or its files");
+        return;
+    }
+    vd_formatSize(size, sizeof(size), im->size);
+    fmt(sDetail[0], COLS + 1, "%s", im->info.name);
+    unsigned trailing = (unsigned)(im->size % 512);
+    if (trailing)
+        fmt(sDetail[1], COLS + 1, "%s = %llu sectors + %u bytes (padded with zeros)", size,
+            (unsigned long long)(im->size / 512), trailing);
+    else
+        fmt(sDetail[1], COLS + 1, "%s = %llu sectors of 512 bytes", size, (unsigned long long)(im->size / 512));
+    if (im->info.kind == VD_KIND_DISC)
+        fmt(sDetail[2], COLS + 1, "X: mounts as a %s drive (read-only)", im->size > 360000ull * 2048 ? "DVD" : "CD");
+    else
+        fmt(sDetail[2], COLS + 1, "X: mounts as a USB disk   /\\: as a CD/DVD drive");
+}
+
 // ---- what the web UI uses (vd_app.h) ---------------------------------------------
 static uint32_t sReadKBs;
 #define FS_LIMIT_MIB (1024u * 1024u)   // exFAT: no practical per-file limit
@@ -827,6 +933,8 @@ int vdapp_image(int index, VdAppImage* out)
     out->size = im->size;
     out->kind = im->info.name;
     out->detail = "";
+    if (im->isCue && index == sDetailFor)
+        out->detail = sDetail[1];
     out->isCue = im->isCue;
     out->isDisc = im->info.kind == VD_KIND_DISC;
     out->mounted = (sMscMounted && !strcmp(sMscName, im->name)) || (sMounted && !strcmp(sMountedName, im->name));
@@ -916,12 +1024,37 @@ int vdapp_delete(const char* name, char* msg, int msgLen)
     if (i < 0)
         return fail(msg, msgLen, "No such image.");
     char p[NAME_LEN + 16];
+    int extra = 0, extraFailed = 0;
+    if (sImages[i].isCue)
+    {
+        // its .bin/.cdt files go too, like DSPicoDrive (only ones next to the
+        // .cue, and not ones another .cue in the folder also uses)
+        CueFiles* cf = &sCueFiles;
+        cueFilesOf(name, cf);
+        for (int f = 0; f < cf->count; f++)
+        {
+            if (!cf->deletable[f])
+                continue;
+            fmt(p, sizeof(p), IMAGE_DIR "/%s", cf->names[f]);
+            SceIoStat st;
+            if (sceIoGetstat(p, &st) < 0)
+                continue;
+            if (sceIoRemove(p) < 0)
+                extraFailed++;
+            else
+                extra++;
+        }
+    }
     fmt(p, sizeof(p), IMAGE_DIR "/%s", name);
     int r = sceIoRemove(p);
-    status(r < 0 ? "Deleting %s failed (%08X)" : "Deleted %s", name, r);
-    // (a BIN/CUE's .bin files are left: only the file named is deleted)
+    if (r < 0)
+        status("Deleting %s failed (%08X)", name, r);
+    else if (sImages[i].isCue)
+        status("Deleted %s and %d of its files%s", name, extra, extraFailed ? " (some couldn't be deleted)" : "");
+    else
+        status("Deleted %s", name);
     scanImages();
-    return msgOut(r >= 0, msg, msgLen);
+    return msgOut(r >= 0 && !extraFailed, msg, msgLen);
 }
 
 int vdapp_create(const char* name, uint32_t mib, char* msg, int msgLen)
@@ -1051,6 +1184,298 @@ static void webTick(void)
 }
 
 // ---- UI --------------------------------------------------------------------
+// ---- menus: START menu, creating an image, deleting one -------------------------
+enum { M_BROWSE, M_MENU, M_SIZE, M_NAME, M_DELETE };
+static int sMode = M_BROWSE;
+static int sQuit;
+
+enum { MENU_CREATE, MENU_DELETE, MENU_LOG, MENU_WEB, MENU_EXIT, MENU_COUNT };
+static int sMenu;
+
+typedef struct { const char* label; uint32_t mib; } SizePreset;   // 0 = custom
+static const SizePreset sPresets[] = {
+    { "8 MB   (Xbox memory unit)", 8 }, { "32 MB", 32 }, { "128 MB", 128 }, { "512 MB", 512 },
+    { "1 GB", 1024 }, { "2 GB", 2048 }, { "4095 MB (FAT32 maximum)", 4095 }, { "8 GB", 8192 },
+    { "16 GB", 16384 }, { "32 GB", 32768 }, { "64 GB", 65536 }, { "Custom", 0 },
+};
+#define PRESET_COUNT ((int)(sizeof(sPresets) / sizeof(sPresets[0])))
+static int sPreset = 4;
+static uint32_t sCustomMiB = 1024, sMaxMiB;
+
+static const char sNameChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+#define NAME_EDIT_LEN 16
+static char sNewName[NAME_EDIT_LEN + 1];
+static int sNameCursor;
+
+static int presetOk(int i) { return sPresets[i].mib == 0 || sPresets[i].mib <= sMaxMiB; }
+static uint32_t chosenMiB(void) { return sPresets[sPreset].mib ? sPresets[sPreset].mib : sCustomMiB; }
+
+static void openCreate(void)
+{
+    if (sMounted || sMscMounted)
+    {
+        status("Unmount the current image before creating one.");
+        return;
+    }
+    if (sCreateFd >= 0)
+    {
+        status("An image is already being created.");
+        return;
+    }
+    VdAppStatus st;
+    vdapp_status(&st);
+    sMaxMiB = st.maxMiB;
+    if (sMaxMiB < 1)
+    {
+        status("The memory card is full.");
+        return;
+    }
+    if (sCustomMiB > sMaxMiB)
+        sCustomMiB = sMaxMiB;
+    while (!presetOk(sPreset))
+        sPreset = (sPreset + PRESET_COUNT - 1) % PRESET_COUNT;
+    // default name: IMAGE_NN, the first one not taken
+    for (int n = 1; n <= 99; n++)
+    {
+        char file[NAME_LEN];
+        fmt(file, sizeof(file), "IMAGE_%02d.img", n);
+        if (vdapp_find(file) < 0)
+        {
+            fmt(sNewName, sizeof(sNewName), "IMAGE_%02d", n);
+            break;
+        }
+    }
+    for (int i = slen(sNewName); i < NAME_EDIT_LEN; i++)
+        sNewName[i] = ' ';
+    sNewName[NAME_EDIT_LEN] = 0;
+    sNameCursor = 0;
+    sMode = M_SIZE;
+}
+
+static void doCreate(void)
+{
+    char name[NAME_EDIT_LEN + 1];
+    // trim the spaces around the name (spaces inside become '_')
+    int a = 0, b = NAME_EDIT_LEN;
+    while (a < b && sNewName[a] == ' ')
+        a++;
+    while (b > a && sNewName[b - 1] == ' ')
+        b--;
+    memcpy(name, sNewName + a, (unsigned)(b - a));
+    name[b - a] = 0;
+    char msg[128];
+    if (vdapp_create(name, chosenMiB(), msg, sizeof(msg)) == 0)
+        sMode = M_BROWSE;
+    else
+        status("%s", msg);
+}
+
+static void openDelete(void)
+{
+    if (!sImageCount)
+        return;
+    if (sMounted || sMscMounted)
+    {
+        status("Unmount the current image before deleting.");
+        return;
+    }
+    if (sImages[sCursor].isCue)
+        cueFilesOf(sImages[sCursor].name, &sCueFiles);
+    sMode = M_DELETE;
+}
+
+/// Buttons that repeat while held (cursor and value keys).
+static unsigned repeatKeys(unsigned held, unsigned down)
+{
+    static unsigned last;
+    static int frames;
+    const unsigned keys = SCE_CTRL_UP | SCE_CTRL_DOWN | SCE_CTRL_LEFT | SCE_CTRL_RIGHT | SCE_CTRL_LTRIGGER | SCE_CTRL_RTRIGGER;
+    held &= keys;
+    if (held != last || down)
+    {
+        last = held;
+        frames = 0;
+        return down;
+    }
+    if (!held)
+        return 0;
+    frames++;
+    return (frames >= 20 && frames % 3 == 0) ? held : 0;
+}
+
+/// Input outside the image list. Returns 1 if the key was used here.
+static int menuInput(unsigned down, unsigned rep)
+{
+    switch (sMode)
+    {
+    case M_MENU:
+        if (rep & SCE_CTRL_UP)
+            sMenu = (sMenu + MENU_COUNT - 1) % MENU_COUNT;
+        if (rep & SCE_CTRL_DOWN)
+            sMenu = (sMenu + 1) % MENU_COUNT;
+        if (down & (SCE_CTRL_CIRCLE | SCE_CTRL_START))
+            sMode = M_BROWSE;
+        else if (down & SCE_CTRL_CROSS)
+        {
+            sMode = M_BROWSE;
+            if (sMenu == MENU_CREATE)
+                openCreate();
+            else if (sMenu == MENU_DELETE)
+                openDelete();
+            else if (sMenu == MENU_LOG)
+                saveLog();
+            else if (sMenu == MENU_WEB)
+                return 2;   // same as L
+            else if (sMenu == MENU_EXIT)
+                sQuit = 1;
+        }
+        return 1;
+    case M_SIZE:
+        if (rep & SCE_CTRL_UP)
+            do sPreset = (sPreset + PRESET_COUNT - 1) % PRESET_COUNT; while (!presetOk(sPreset));
+        if (rep & SCE_CTRL_DOWN)
+            do sPreset = (sPreset + 1) % PRESET_COUNT; while (!presetOk(sPreset));
+        if (sPresets[sPreset].mib == 0)
+        {
+            int64_t v = sCustomMiB;
+            if (rep & SCE_CTRL_LEFT) v -= 1;
+            if (rep & SCE_CTRL_RIGHT) v += 1;
+            if (rep & SCE_CTRL_LTRIGGER) v -= 64;
+            if (rep & SCE_CTRL_RTRIGGER) v += 64;
+            if (v > (int64_t)sMaxMiB) v = sMaxMiB;
+            if (v < 1) v = 1;
+            sCustomMiB = (uint32_t)v;
+        }
+        if (down & SCE_CTRL_CROSS)
+            sMode = M_NAME;
+        else if (down & SCE_CTRL_CIRCLE)
+            sMode = M_BROWSE;
+        return 1;
+    case M_NAME:
+    {
+        const int count = (int)sizeof(sNameChars) - 1;
+        if (rep & (SCE_CTRL_UP | SCE_CTRL_DOWN))
+        {
+            int ci = 0;
+            for (int i = 0; i < count; i++)
+                if (sNameChars[i] == sNewName[sNameCursor])
+                    ci = i;
+            ci = (rep & SCE_CTRL_UP) ? (ci + 1) % count : (ci + count - 1) % count;
+            sNewName[sNameCursor] = sNameChars[ci];
+        }
+        if ((rep & SCE_CTRL_LEFT) && sNameCursor > 0)
+            sNameCursor--;
+        if ((rep & SCE_CTRL_RIGHT) && sNameCursor < NAME_EDIT_LEN - 1)
+            sNameCursor++;
+        if (down & SCE_CTRL_CROSS)
+            doCreate();
+        else if (down & SCE_CTRL_CIRCLE)
+            sMode = M_SIZE;
+        return 1;
+    }
+    case M_DELETE:
+        if (down & SCE_CTRL_CROSS)
+        {
+            char msg[128];
+            vdapp_delete(sImages[sCursor].name, msg, sizeof(msg));
+            if (sCursor >= sImageCount && sCursor > 0)
+                sCursor = sImageCount - 1;
+            sMode = M_BROWSE;
+        }
+        else if (down & SCE_CTRL_CIRCLE)
+            sMode = M_BROWSE;
+        return 1;
+    }
+    return 0;
+}
+
+static void box(int row, int rows)
+{
+    // whole text rows: from the row above `row` to the row below row + rows
+    int top = (row - 1) * 16, bottom = (row + rows + 2) * 16;
+    fillRect(0, top, SCREEN_W, bottom - top, 0xFF3A2A1C);
+    fillRect(0, top + 6, SCREEN_W, 2, CYAN);
+    fillRect(0, bottom - 10, SCREEN_W, 2, CYAN);
+}
+
+static void drawMenu(void)
+{
+    if (sMode == M_MENU)
+    {
+        static const char* items[MENU_COUNT] = { "Create a new image", "Delete the selected image",
+                                                 "Save the log", "Web UI on/off", "Exit VitaDrive" };
+        box(4, MENU_COUNT + 3);
+        text(4, 4, CYAN, "Menu");
+        for (int i = 0; i < MENU_COUNT; i++)
+        {
+            if (i == sMenu)
+                fillRect(3 * 16, (6 + i) * 16, SCREEN_W - 6 * 16, 16, SEL);
+            text(5, 6 + i, WHITE, items[i]);
+        }
+        text(4, 7 + MENU_COUNT, GREY, "X: choose   O: back");
+    }
+    else if (sMode == M_SIZE)
+    {
+        box(4, PRESET_COUNT + 5);
+        textf(4, 4, CYAN, "New image: size (free space: %u MB)", (unsigned)sMaxMiB);
+        for (int i = 0; i < PRESET_COUNT; i++)
+        {
+            int row = 6 + i;
+            if (i == sPreset)
+                fillRect(3 * 16, row * 16, SCREEN_W - 6 * 16, 16, SEL);
+            if (sPresets[i].mib == 0)
+                textf(5, row, WHITE, "Custom: %u MB", (unsigned)sCustomMiB);
+            else
+                text(5, row, presetOk(i) ? WHITE : GREY, sPresets[i].label);
+        }
+        text(4, 7 + PRESET_COUNT, GREY, sPresets[sPreset].mib ? "X: next (name)   O: cancel"
+                                                              : "Left/Right: 1 MB  L/R: 64 MB   X: next   O: cancel");
+        text(4, 8 + PRESET_COUNT, GREY, "A blank image: format it on the PC or Xbox.");
+    }
+    else if (sMode == M_NAME)
+    {
+        box(6, 7);
+        text(4, 6, CYAN, "New image: name");
+        char size[16];
+        vd_formatSize(size, sizeof(size), (uint64_t)chosenMiB() * 1024 * 1024);
+        textf(5, 8, WHITE, "[%s]", sNewName);
+        fillRect((6 + sNameCursor) * 16, 9 * 16, 16, 3, YELLOW);
+        {
+            int a = 0, b = NAME_EDIT_LEN;
+            while (a < b && sNewName[a] == ' ') a++;
+            while (b > a && sNewName[b - 1] == ' ') b--;
+            textf(26, 8, GREY, "-> %.*s.img, %s", b - a, sNewName + a, size);
+        }
+        text(4, 10, GREY, "Up/Down: letter   Left/Right: move");
+        textf(4, 11, GREY, "X: create (about %u s)   O: back", (unsigned)(chosenMiB() / 10 + 1));
+    }
+    else if (sMode == M_DELETE && sImageCount)
+    {
+        const Image* im = &sImages[sCursor];
+        int lines = 0;
+        if (im->isCue)
+            for (int f = 0; f < sCueFiles.count; f++)
+                lines++;
+        if (lines > 8)
+            lines = 8;
+        box(5, 6 + lines);
+        text(4, 5, RED, "Delete this image?");
+        textf(5, 7, WHITE, "%.50s", im->name);
+        int row = 8;
+        if (im->isCue)
+        {
+            for (int f = 0; f < sCueFiles.count && f < 8; f++, row++)
+                if (sCueFiles.deletable[f])
+                    textf(5, row, WHITE, "+ %.50s", sCueFiles.names[f]);
+                else
+                    textf(5, row, GREY, "  %.30s (kept: used elsewhere)", sCueFiles.names[f]);
+            if (sCueFiles.count > 8)
+                textf(5, row - 1, GREY, "+ %d more files", sCueFiles.count - 7);
+        }
+        text(4, row + 1, GREY, "This can't be undone.   X: delete   O: keep");
+    }
+}
+
 static void draw(void)
 {
     clearScreen(BG);
@@ -1096,6 +1521,13 @@ static void draw(void)
         textf(1, r, YELLOW, "Creating %.30s: %u%% (%u MB), %u s  (O: cancel)", sCreateName,
               (unsigned)(sCreateDone * 100 / (sCreateTotal ? sCreateTotal : 1)), (unsigned)(sCreateDone >> 20),
               (unsigned)((sceKernelGetProcessTimeWide() - sCreateStart) / 1000000));
+    else if (sImageCount)
+    {
+        makeDetail(sCursor);
+        textf(1, r, WHITE, "%.58s", sDetail[0]);
+        text(1, r + 1, GREY, sDetail[1]);
+        text(1, r + 2, GREY, sDetail[2]);
+    }
     else
         text(1, r, GREY, "Nothing mounted");
     if (vdweb_running())
@@ -1106,7 +1538,8 @@ static void draw(void)
     for (int i = first; i < sStatusCount; i++)
         text(1, r + 3 + i - first, WHITE, sStatus[i]);
     text(1, ROWS - 2, GREY, "X: mount  /\\: as CD/DVD  []: built-in driver  O: unmount");
-    text(1, ROWS - 1, GREY, "SELECT: save log  R: rescan  L: web UI on/off  START: exit");
+    text(1, ROWS - 1, GREY, "START: menu (create, delete, exit)  R: rescan  L: web UI");
+    drawMenu();
 }
 
 int main(void)
@@ -1129,10 +1562,22 @@ int main(void)
         sceCtrlPeekBufferPositive(0, &pad, 1);
         unsigned down = pad.buttons & ~prev;
         prev = pad.buttons;
+        unsigned rep = repeatKeys(pad.buttons, down);
+        int used = menuInput(down, rep);
+        if (used == 2)
+            down = SCE_CTRL_LTRIGGER;   // menu: web UI on/off
+        else if (used)
+            down = 0, rep = 0;
+        else if (down & SCE_CTRL_START)
+        {
+            sMenu = 0;
+            sMode = M_MENU;
+            down = 0, rep = 0;
+        }
 
-        if (down & SCE_CTRL_UP && sCursor > 0)
+        if (rep & SCE_CTRL_UP && sCursor > 0)
             sCursor--;
-        if (down & SCE_CTRL_DOWN && sCursor + 1 < sImageCount)
+        if (rep & SCE_CTRL_DOWN && sCursor + 1 < sImageCount)
             sCursor++;
         if (down & SCE_CTRL_CROSS)
         {
@@ -1179,7 +1624,7 @@ int main(void)
         createStep();
         sFrame++;
         webTick();
-        if (down & SCE_CTRL_START)
+        if (sQuit)
             break;
         if (sMounted || sMscMounted)
             sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);

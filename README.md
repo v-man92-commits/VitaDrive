@@ -20,10 +20,16 @@ drive, BIN/CUE discs with audio tracks and CD-Text, and proper eject.
 | △ | mount as a CD/DVD drive (VitaDrive driver) |
 | □ | mount with the Vita's built-in driver (stage 1: FAT/FATX disks only), for comparison |
 | ○ | unmount (press twice if the PC wrote and hasn't ejected) |
+| START | menu: create a new image, delete the selected one, save the log, web UI on/off, exit |
 | SELECT | save the log to `ux0:data/VitaDrive/log.txt` (also saved after every mount) |
 | R | rescan `ux0:images/` |
 | L | web UI on/off |
-| START | exit |
+
+The highlighted image's details (format, size in sectors, how it mounts; for a
+BIN/CUE its files and total size) are shown under the list. New images are
+blank (format them on the PC or Xbox) and are written at the memory card's
+speed, about 10 MB/s. Deleting a BIN/CUE also deletes its .bin/.cdt files,
+except ones another .cue in the folder uses.
 
 BIN/CUE: put the `.cue` and its `.bin`/`.cdt` files in `ux0:images/`; the list
 shows the `.cue` only. CD-Text comes from the `.cdt` file (`CDTEXTFILE` line),

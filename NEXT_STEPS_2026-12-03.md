@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 11:02)
+# VitaDrive: next steps (updated 2026-12-04 11:30)
 
 ## Where things stand
 
@@ -13,9 +13,13 @@
 
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
-## To do now (you): test build 04Dec-10xx
-1. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
-2. **Original Xbox** with a FATX image (✕) when you get to it.
+## To do now (you): test build 04Dec-11xx
+1. **Details:** move through the list: under it, the highlighted image's format, size in sectors and how ✕ mounts it; for the BIN/CUE its file count and total size.
+2. **Create on the Vita:** START → "Create a new image" → pick a size (Custom: ←/→ 1 MB, L/R 64 MB) → ✕ → name (↑/↓ letter, ←/→ move) → ✕. Progress as before.
+3. **Delete:** START → "Delete the selected image" → it lists what goes (for a BIN/CUE: the .cue plus its .bin/.cdt files) → ✕. Try it on a copy of a BIN/CUE.
+4. START now opens the menu; exit is in the menu.
+5. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
+6. **Original Xbox** with a FATX image (✕) when you get to it.
 
 ## Done: stage 2 checks
 - ✅ Web UI works well (04 Dec 10:41).
@@ -68,6 +72,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 11:30:** DSPicoDrive's on-device features: **START menu** (create, delete, save log, web UI on/off, exit); **create a new image on the Vita** (DSPicoDrive's size presets from 8 MB to 64 GB, only those that fit the free space; custom size; name editor with IMAGE_NN default); **delete with confirmation**; **image details** under the list. **Deleting a BIN/CUE** (on the Vita or from the web page) now also deletes its .bin/.cdt files, like DSPicoDrive, except files another .cue in the folder also uses. Screens checked by rendering them on the Linux host (VitaDrive's own drawing code with the system calls stubbed).
 
 * **2026-12-04 11:02:** Your test (build 04Dec-1051): image creation works: TEST.img, 4095 MB in 388 s (10 MB/s), listed as Blank. That is the memory card's own write speed, so writing zeros can't go much faster; the only quicker route (not writing the data) is the one that locked the Vita up.
 
