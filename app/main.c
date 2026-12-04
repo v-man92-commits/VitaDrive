@@ -1645,7 +1645,7 @@ int main(void)
         webTick();
         if (sQuit)
             break;
-        if (sMounted || sMscMounted)
+        if (sMounted || sMscMounted || sCreateFd >= 0)   // no auto-standby while mounted or creating
             sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
 
         draw();
