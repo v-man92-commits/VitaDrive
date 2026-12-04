@@ -19,7 +19,7 @@ VitaDrive is the PS Vita port of [DSPicoDrive](https://github.com/v-man92-commit
 5. For phone control: connect the Vita to WiFi; the address and PIN are shown at the top of the screen.
 
 ### Tested on hardware
-PS Vita with Windows: FAT16/FAT32 images (read/write), FATX in FATXplorer, ISO as CD/DVD, BIN/CUE with audio and CD-Text, eject and reinsert, web UI, creating and deleting images. Copies at about 3 MB/s (TeraCopy).
+PS Vita with Windows: FAT16/FAT32 images (read/write), FATX in FATXplorer, ISO as CD/DVD (including a 6 GB Windows 11 ISO), BIN/CUE with audio and CD-Text, eject and reinsert, web UI, creating and deleting images. Copies at about 3 MB/s (TeraCopy).
 
 ### Known limits
 - Original Xbox not tested yet.

@@ -20,6 +20,7 @@ Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through Vit
 
 ## Done: stage 2 checks
 - ✅ Web UI works well (04 Dec 10:41).
+- ✅ 6 GB Windows 11 ISO mounts as a DVD drive with no issues (13:16): images over 4 GB and DVD-size ISOs work.
 - ✅ On-device details / create / delete work (11:41). Speed 3 MB/s in TeraCopy: fine for you (11:41).
 - ✅ Image creation works, no lock-up (build 04Dec-1051): 4095 MB in 388 s = 10 MB/s, about the memory card's write speed.
 - ✅ CD-Text works (10:48, build 04Dec-08xx).

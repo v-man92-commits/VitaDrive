@@ -71,7 +71,8 @@ starts. It only works while VitaDrive is open.
 
 ## Tested
 
-- Windows: FAT16/FAT32 images (read/write), FATX in FATXplorer, ISO as CD/DVD,
+- Windows: FAT16/FAT32 images (read/write), FATX in FATXplorer, ISO as CD/DVD
+  (including a 6 GB Windows 11 ISO),
   BIN/CUE with audio tracks and CD-Text, eject and reinsert.
 - Copy speed: about 3 MB/s in TeraCopy.
 - Original Xbox: not tested yet.
