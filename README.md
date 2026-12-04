@@ -1,66 +1,95 @@
 # VitaDrive
 
-> **Beta / test software: use at your own risk.** This is an early feasibility
-> build. It loads a kernel module while it runs. Test with copies of your images.
+> **Beta software: use at your own risk.** VitaDrive loads kernel modules while
+> it runs. Test with copies of your images.
 
 The PS Vita port of [DSPicoDrive](https://github.com/v-man92-commits/DSPicoDrive):
 mount disk images stored on the Vita (`ux0:images/`) as a USB drive on a PC or
-Xbox, so the Vita behaves like a USB stick or a CD/DVD drive.
+Xbox. The Vita behaves like a USB stick or a CD/DVD drive.
 
-## Status: stage 2 test build (works on Windows: disk images, ISO, BIN/CUE)
+![VitaDrive main screen](docs/screen_main.png)
 
-VitaDrive now has its own USB drive driver (`module/vitadrive_msc.skprx`): the
-Vita becomes a USB mass storage device, and DSPicoDrive's drive code answers
-the PC/Xbox. That gives disk images (any format, no size fix), ISOs as a CD/DVD
-drive, BIN/CUE discs with audio tracks and CD-Text, and proper eject.
+## What it does
+
+- **Disk images** (`.img` and others) as a USB disk, read/write: FAT16/FAT32,
+  exFAT, FATX (original Xbox), anything else the PC or Xbox can use.
+- **ISOs** as a CD or DVD drive.
+- **BIN/CUE** as a CD drive, including audio and mixed-mode CDs, with CD-Text
+  (from a `.cdt` file, or from the cue's `TITLE`/`PERFORMER` lines).
+- **Eject from the PC** like a real drive; press ✕ on the Vita to put the disc back.
+- **Create blank images** (8 MB Xbox memory unit up to 64 GB) and **delete images**.
+  Deleting a BIN/CUE also deletes its `.bin`/`.cdt` files, unless another `.cue` uses them.
+- **Details** of the highlighted image: format, size in sectors, how it mounts.
+- **Web UI**: control it from a phone or PC on the same WiFi (DSPicoDrive's page).
+
+![Mounted](docs/screen_mounted.png)
+
+## Requirements
+
+- A PS Vita / PS TV with HENkaku, h-encore or Enso and taiHEN (firmware 3.60–3.74).
+- Nothing to install in taiHEN's config: the modules are only loaded while VitaDrive runs.
+
+## Use
+
+1. Install `VitaDrive.vpk` with VitaShell.
+2. Copy images to `ux0:images/` (for a BIN/CUE: the `.cue` and its `.bin`/`.cdt` files;
+   the list shows only the `.cue`).
+3. If VitaShell's USB mode is on, turn it off. Start VitaDrive and connect the USB cable.
+4. Highlight an image and press ✕.
 
 | Button | Does |
 |---|---|
-| ✕ | mount with the VitaDrive driver: ISO / BIN/CUE as a CD/DVD drive, anything else as a USB disk; after the host ejects it, ✕ reinserts |
-| △ | mount as a CD/DVD drive (VitaDrive driver) |
-| □ | mount with the Vita's built-in driver (stage 1: FAT/FATX disks only), for comparison |
-| ○ | unmount (press twice if the PC wrote and hasn't ejected) |
+| ✕ | mount: ISO / BIN/CUE as a CD/DVD drive, anything else as a USB disk. After the PC ejects it, ✕ puts it back |
+| △ | mount as a CD/DVD drive |
+| ○ | unmount (press twice if the PC wrote to it and hasn't ejected it) |
 | START | menu: create a new image, delete the selected one, save the log, web UI on/off, exit |
-| SELECT | save the log to `ux0:data/VitaDrive/log.txt` (also saved after every mount) |
+| SELECT | save the log to `ux0:data/VitaDrive/log.txt` |
 | R | rescan `ux0:images/` |
 | L | web UI on/off |
 
-The highlighted image's details (format, size in sectors, how it mounts; for a
-BIN/CUE its files and total size) are shown under the list. New images are
-blank (format them on the PC or Xbox) and are written at the memory card's
-speed, about 10 MB/s. Deleting a BIN/CUE also deletes its .bin/.cdt files,
-except ones another .cue in the folder uses.
+While an image is mounted, the PS button is locked and the Vita doesn't go to
+sleep on its own. One image at a time.
 
-BIN/CUE: put the `.cue` and its `.bin`/`.cdt` files in `ux0:images/`; the list
-shows the `.cue` only. CD-Text comes from the `.cdt` file (`CDTEXTFILE` line),
-or, if there is none, from the cue's `TITLE`/`PERFORMER` lines.
+### Creating images
+
+START → *Create a new image* → pick a size (*Custom*: ←/→ 1 MB, L/R 64 MB) →
+✕ → edit the name (↑/↓ letter, ←/→ move) → ✕. The image is blank: format it on
+the PC or Xbox (FAT32, exFAT, FATX...). It's written at the memory card's speed,
+about 10 MB/s (4 GB takes about 7 minutes); ○ cancels.
+
+![Create](docs/screen_create.png)
 
 ### Web UI
 
-DSPicoDrive's web page, on the Vita: when the Vita is on WiFi, the screen shows
-`Web UI: http://<address>  PIN nnnn`. Open that address on a phone or PC on the
-same network and enter the PIN: list the images with their details, mount
-(auto / read-only / as CD/DVD), unmount, reinsert, create blank images and
-delete them. The PIN changes every time VitaDrive starts. It works only while
-VitaDrive is open (the Vita stops apps' WiFi when they're suspended).
+When the Vita is on WiFi, the top of the screen shows
+`Web UI: http://<address>  PIN nnnn`. Open the address on a phone or PC on the
+same network and enter the PIN: mount (auto / read-only / as CD/DVD), unmount,
+reinsert, details, create and delete. The PIN changes every time VitaDrive
+starts. It only works while VitaDrive is open.
 
-Stage 1 findings (the built-in driver): FAT16/FAT32 disk images work read/write;
-FATX works with VitaDrive's size fix (tested in FATXplorer); its CD-ROM mode
-refuses image files; eject from the PC is unreliable.
+<img src="docs/web_ui.png" width="320" alt="Web UI">
 
-The kernel modules are only loaded while VitaDrive runs (nothing is installed
-in taiHEN's config). Requirements: HENkaku/h-encore/Enso with taiHEN (3.60–3.74).
+## Tested
 
-## Plan
+- Windows: FAT16/FAT32 images (read/write), FATX in FATXplorer, ISO as CD/DVD,
+  BIN/CUE with audio tracks and CD-Text, eject and reinsert.
+- Copy speed: about 3 MB/s in TeraCopy.
+- Original Xbox: not tested yet.
 
-1. **Stage 1 (done):** the built-in driver. Find out which image types it
-   serves correctly (FAT, FATX, ISO), at what speed, and whether the Xbox accepts it.
-2. **Stage 2 (this build, testing):** our own USB mass-storage driver as a kernel plugin on the Vita's
-   USB device API (`SceUdcd`, as used by udcd-uvc and vitastick). It would serve
-   sectors itself, which allows BIN/CUE (audio and mixed-mode CDs), DVD
-   emulation and exactly the behaviour DSPicoDrive has, reusing its SCSI/CD code.
-3. Then the DSPicoDrive feature set: web/phone control (this build, testing),
-   image details and creation on the Vita's own screen.
+## How it works
+
+`module/vitadrive_msc.skprx` makes the Vita a USB mass-storage device through
+the Vita's USB device API (`SceUdcd`). Behind it runs DSPicoDrive's drive code
+unchanged: TinyUSB's MSC class (with DSPicoDrive's patches) and its disk / CD /
+DVD emulation (READ TOC, READ CD, audio tracks, CD-Text, DVD structures). Images
+are read and written with the Vita's file I/O; a BIN/CUE's `.bin` files are
+served back to back as one disc. The app finds the module's functions through a
+small user bridge module (`vitadrive_mscuser.suprx`).
+
+The first version used the Vita's built-in USB storage driver (VitaShell's USB
+mode) instead. It handles FAT and FATX disks but refuses image files as a
+CD-ROM, so it was replaced. That code is still in the source (build with
+`-DVD_STAGE1` to get it back on □).
 
 ## Building
 
@@ -69,11 +98,12 @@ Needs [VitaSDK](https://vitasdk.org/):
 ```sh
 export VITASDK=/usr/local/vitasdk
 ./build.sh                 # -> build/VitaDrive.vpk
-tests/run_tests.sh         # host tests (incl. the whole USB drive stack with a fake host)
-python3 tools/check_imports.py <vita-headers> build/vitadrive.elf build/vitadrive_kern.elf
+tests/run_tests.sh         # host tests: image detection, the USB drive stack with a fake host, the web UI
+python3 tools/check_imports.py <vita-headers> build/vitadrive.elf build/vitadrive_msc.elf
 ```
 
 The app is built without newlib (only system libraries), which keeps it small.
+DSPicoDrive's web code is copied in with `tools/vendor_web.py`.
 
 ## Contributors
 

@@ -101,7 +101,7 @@ arm-vita-eabi-gcc $CFLAGS -ffreestanding -nostdlib -Wl,-q -Wl,-e,_start -DBUILD_
     -lSceNet_stub -lSceNetCtl_stub -lSceSysmodule_stub -lgcc -o "$B/vitadrive.elf"
 vita-elf-create "$B/vitadrive.elf" "$B/vitadrive.velf"
 vita-make-fself -c "$B/vitadrive.velf" "$B/eboot.bin"   # unsafe: it loads a kernel module
-vita-mksfoex -s TITLE_ID=VITADRIVE -d ATTRIBUTE2=12 "VitaDrive" "$B/param.sfo"
+vita-mksfoex -s TITLE_ID=VITADRIVE -s APP_VER=00.10 -d ATTRIBUTE2=12 "VitaDrive" "$B/param.sfo"
 vita-pack-vpk -s "$B/param.sfo" -b "$B/eboot.bin" \
     -a "$B/vitadrive_kern.skprx=module/vitadrive_kern.skprx" \
     -a "$B/vitadrive_user.suprx=module/vitadrive_user.suprx" \

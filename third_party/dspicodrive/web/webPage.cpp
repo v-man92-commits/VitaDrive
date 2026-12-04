@@ -27,7 +27,7 @@ input,select{font:inherit;padding:8px;border-radius:8px;border:1px solid #3a424a
 .img:first-child{border-top:0}
 #toast{position:fixed;left:12px;right:12px;bottom:12px;max-width:696px;margin:0 auto;padding:12px;border-radius:10px;background:#2a3038;display:none}
 </style></head><body>
-<header><h1>VitaDrive <small>v0.2</small></h1></header>
+<header><h1>VitaDrive <small>v0.1</small></h1></header>
 <main>
 <div id="login" class="card" style="display:none">
   <p>Enter the PIN shown on the Vita screen.</p>
@@ -37,7 +37,7 @@ input,select{font:inherit;padding:8px;border-radius:8px;border:1px solid #3a424a
 <div id="app" style="display:none">
   <div class="card" id="status">Loading...</div>
   <div class="card">
-    <div class="row"><div class="grow"><b>Images</b> <span class="dim">sd:/images</span></div>
+    <div class="row"><div class="grow"><b>Images</b> <span class="dim">ux0:images</span></div>
     <button onclick="act('/api/rescan')">Rescan</button></div>
     <div id="images"></div>
   </div>
@@ -53,7 +53,7 @@ input,select{font:inherit;padding:8px;border-radius:8px;border:1px solid #3a424a
       </select>
       <button onclick="createImg()">Create</button>
     </div>
-    <div class="dim" style="margin-top:6px">Quick create: blank and ready to format on the PC or Xbox.</div>
+    <div class="dim" style="margin-top:6px">Blank, ready to format on the PC or Xbox. Written at the memory card's speed (about 10 MB/s): progress on the Vita.</div>
   </div>
 </div>
 <div id="toast"></div>

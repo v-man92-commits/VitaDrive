@@ -229,7 +229,7 @@ static SceUdcdDriver sDriver = {
 };
 
 // ---- TinyUSB device hooks (USB thread) --------------------------------------------
-static SceUdcdEndpoint* epFor(uint8_t ep)
+__attribute__((unused)) static SceUdcdEndpoint* epFor(uint8_t ep)
 {
     return (ep & 0x80) ? &sEndpoints[1] : &sEndpoints[2];
 }

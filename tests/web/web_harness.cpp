@@ -6,6 +6,7 @@
 #include <vector>
 #include <signal.h>
 #include <unistd.h>
+#include <stdlib.h>
 #include "vd_app.h"
 #include "webApp.h"
 
@@ -67,6 +68,11 @@ int vdapp_rescan(char* msg, int len) { snprintf(msg, len, "%zu images", gImgs.si
 
 int main()
 {
+    if (getenv("VD_SHOT"))   // tidy names for the README screenshot
+        gImgs = { { "Audio_Disc.cue", 612ull << 20, "Audio CD, 10 tracks", 1, 1 },
+                  { "Linux_Live.iso", 700ull << 20, "ISO9660", 0, 1 },
+                  { "XBOX_HDD.img", 8ull << 30, "FATX (Xbox)", 0, 0 },
+                  { "FAT32_DISK.img", 4095ull << 20, "FAT32", 0, 0 } };
     signal(SIGPIPE, SIG_IGN);
     unsigned frame = 0;
     if (!vdweb_start(frame)) { perror("start"); return 1; }

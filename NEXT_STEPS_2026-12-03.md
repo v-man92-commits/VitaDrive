@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 11:30)
+# VitaDrive: next steps (updated 2026-12-04 12:00)
 
 ## Where things stand
 
@@ -13,16 +13,13 @@
 
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
-## To do now (you): test build 04Dec-11xx
-1. **Details:** move through the list: under it, the highlighted image's format, size in sectors and how ✕ mounts it; for the BIN/CUE its file count and total size.
-2. **Create on the Vita:** START → "Create a new image" → pick a size (Custom: ←/→ 1 MB, L/R 64 MB) → ✕ → name (↑/↓ letter, ←/→ move) → ✕. Progress as before.
-3. **Delete:** START → "Delete the selected image" → it lists what goes (for a BIN/CUE: the .cue plus its .bin/.cdt files) → ✕. Try it on a copy of a BIN/CUE.
-4. START now opens the menu; exit is in the menu.
-5. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
-6. **Original Xbox** with a FATX image (✕) when you get to it.
+## To do now (you)
+1. **Original Xbox** with a FATX image (✕).
+2. Check the v0.1 release page on GitHub (notes + VitaDrive.vpk).
 
 ## Done: stage 2 checks
 - ✅ Web UI works well (04 Dec 10:41).
+- ✅ On-device details / create / delete work (11:41). Speed 3 MB/s in TeraCopy: fine for you (11:41).
 - ✅ Image creation works, no lock-up (build 04Dec-1051): 4095 MB in 388 s = 10 MB/s, about the memory card's write speed.
 - ✅ CD-Text works (10:48, build 04Dec-08xx).
 - ✅ Eject on the PC, then ✕ to reinsert (04 Dec 08:02).
@@ -72,6 +69,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 12:00:** **v0.1 release prep:** version 0.1 (title, web page, app info), "test" dropped; the □ built-in driver (stage 1) hidden (still in the source behind -DVD_STAGE1); footer shows SELECT: save log; a BIN/CUE is listed at its disc size (its .bin files) instead of the .cue's size, which also stops tiny .cue files being refused as "too small"; the web page says ux0:images and how creating works on the Vita. README rewritten with screenshots (the Vita screens rendered from VitaDrive's own drawing code, the web page from the host test server). Release notes: RELEASE_NOTES_v0.1.md.
 
 * **2026-12-04 11:30:** DSPicoDrive's on-device features: **START menu** (create, delete, save log, web UI on/off, exit); **create a new image on the Vita** (DSPicoDrive's size presets from 8 MB to 64 GB, only those that fit the free space; custom size; name editor with IMAGE_NN default); **delete with confirmation**; **image details** under the list. **Deleting a BIN/CUE** (on the Vita or from the web page) now also deletes its .bin/.cdt files, like DSPicoDrive, except files another .cue in the folder also uses. Screens checked by rendering them on the Linux host (VitaDrive's own drawing code with the system calls stubbed).
 

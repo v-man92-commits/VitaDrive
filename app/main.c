@@ -38,7 +38,7 @@
 int sceMtpIfStopDriver(int flags);
 int sceMtpIfStartDriver(int flags);
 
-#define APP_VERSION   "0.2 test"
+#define APP_VERSION   "0.1"
 #ifndef BUILD_ID
 #define BUILD_ID      "dev"
 #endif
@@ -182,6 +182,15 @@ static void hideNamed(const char* name, void* ctx)
             sImages[i].hidden = 1;
 }
 
+static void cueAddSize(const char* name, void* ctx)
+{
+    char p[NAME_LEN + 16];
+    fmt(p, sizeof(p), IMAGE_DIR "/%s", name);
+    SceIoStat st;
+    if (sceIoGetstat(p, &st) >= 0)
+        *(uint64_t*)ctx += (uint64_t)st.st_size;
+}
+
 static int sDetailFor = -1;
 static void scanImages(void)
 {
@@ -212,6 +221,14 @@ static void scanImages(void)
             vdcue_describe(IMAGE_DIR, im->name, desc, sizeof(desc), &im->cueOk);
             fmt(im->info.name, sizeof(im->info.name), "%s", desc);
             im->info.kind = im->cueOk ? VD_KIND_DISC : VD_KIND_UNKNOWN;
+            if (im->cueOk)
+            {
+                // list the disc's size (its .bin files), not the .cue's
+                uint64_t total = 0;
+                vdcue_forEachFile(IMAGE_DIR, im->name, cueAddSize, &total);
+                if (total)
+                    im->size = total;
+            }
             continue;
         }
         char path[NAME_LEN + 16];
@@ -407,7 +424,7 @@ static void unloadKernel(void)
 /// asCd: CD-ROM drive (ISO). anyImage: fix the size of non-FAT images.
 static int sMscMounted;    // stage 2 has an image mounted
 
-static void mountBuiltin(const Image* im, int asCd, int anyImage)
+__attribute__((unused)) static void mountBuiltin(const Image* im, int asCd, int anyImage)
 {
     if (sMounted || sMscMounted)
     {
@@ -1537,7 +1554,7 @@ static void draw(void)
     int first = sStatusCount > STATUS_SHOW ? sStatusCount - STATUS_SHOW : 0;
     for (int i = first; i < sStatusCount; i++)
         text(1, r + 3 + i - first, WHITE, sStatus[i]);
-    text(1, ROWS - 2, GREY, "X: mount  /\\: as CD/DVD  []: built-in driver  O: unmount");
+    text(1, ROWS - 2, GREY, "X: mount  /\\: as CD/DVD  O: unmount  SELECT: save log");
     text(1, ROWS - 1, GREY, "START: menu (create, delete, exit)  R: rescan  L: web UI");
     drawMenu();
 }
@@ -1552,7 +1569,7 @@ int main(void)
     sceShellUtilInitEvents(0);
     sceShellUtilLock(SCE_SHELL_UTIL_LOCK_TYPE_USB_CONNECTION);
     scanImages();
-    status("Ready. X mounts with the VitaDrive driver (stage 2).");
+    status("Ready.");
 
     unsigned prev = 0;
     for (;;)
@@ -1588,8 +1605,10 @@ int main(void)
         }
         if (down & SCE_CTRL_TRIANGLE && sImageCount)
             mountMsc(&sImages[sCursor], 1, 0);
-        if (down & SCE_CTRL_SQUARE && sImageCount)   // stage 1, for comparison
+#ifdef VD_STAGE1   // the Vita's built-in driver (stage 1), hidden in releases
+        if (down & SCE_CTRL_SQUARE && sImageCount)
             mountBuiltin(&sImages[sCursor], 0, sImages[sCursor].info.kind != VD_KIND_FAT);
+#endif
         if (down & SCE_CTRL_CIRCLE)
         {
             if (sCreateFd >= 0)
