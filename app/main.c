@@ -1493,6 +1493,45 @@ static void drawMenu(void)
     }
 }
 
+#define RGB(r, g, b) (0xFF000000u | ((uint32_t)(b) << 16) | ((uint32_t)(g) << 8) | (uint32_t)(r))
+
+static int startsWith(const char* s, const char* prefix)
+{
+    while (*prefix)
+        if (*s++ != *prefix++)
+            return 0;
+    return 1;
+}
+
+/// Each image type its own colour (discs warm, PC disks blue/white, Xbox green).
+static uint32_t typeColor(const Image* im)
+{
+    const char* n = im->info.name;
+    static const struct { const char* prefix; uint32_t color; } colors[] = {
+        { "ISO9660",         RGB(0xF0, 0xD0, 0x40) },   // yellow
+        { "UDF",             RGB(0xD8, 0xB0, 0x70) },   // tan
+        { "Xbox game disc",  RGB(0xB8, 0xF0, 0x60) },   // lime
+        { "Audio CD",        RGB(0xFF, 0x78, 0xC8) },   // pink
+        { "Mixed-mode CD",   RGB(0xFF, 0x88, 0x40) },   // orange
+        { "Data CD",         RGB(0xFF, 0xE8, 0x98) },   // pale yellow
+        { "FAT12",           RGB(0xC8, 0xD0, 0xE8) },   // pale grey-blue
+        { "FAT16",           RGB(0xFF, 0xFF, 0xFF) },   // white
+        { "FAT32",           RGB(0x98, 0xE0, 0xFF) },   // light blue
+        { "exFAT",           RGB(0x58, 0xA8, 0xFF) },   // blue
+        { "NTFS",            RGB(0xB8, 0x98, 0xFF) },   // lavender
+        { "FATX",            RGB(0x60, 0xD0, 0x60) },   // green
+        { "Xbox HDD",        RGB(0x38, 0xC8, 0xA0) },   // teal
+        { "XTAF",            RGB(0x90, 0xF0, 0x20) },   // bright green
+        { "MBR disk",        RGB(0xFF, 0x98, 0x88) },   // salmon
+        { "GPT disk",        RGB(0x60, 0xF0, 0xE8) },   // aqua
+        { "Blank",           RGB(0x90, 0x90, 0x90) },   // grey
+    };
+    for (unsigned i = 0; i < sizeof(colors) / sizeof(colors[0]); i++)
+        if (startsWith(n, colors[i].prefix))
+            return colors[i].color;
+    return RGB(0xE8, 0x40, 0x40);   // red: unknown, unreadable, a .cue with a problem
+}
+
 static void draw(void)
 {
     clearScreen(BG);
@@ -1514,7 +1553,7 @@ static void draw(void)
             fillRect(0, row * 16, SCREEN_W, 16, SEL);
         char size[16];
         vd_formatSize(size, sizeof(size), im->size);
-        uint32_t c = im->info.kind == VD_KIND_DISC ? YELLOW : im->info.kind == VD_KIND_FAT ? WHITE : GREEN;
+        uint32_t c = typeColor(im);
         textf(1, row, c, "%-32.32s %9s  %s", im->name, size, im->info.name);
     }
 
@@ -1541,7 +1580,7 @@ static void draw(void)
     else if (sImageCount)
     {
         makeDetail(sCursor);
-        textf(1, r, WHITE, "%.58s", sDetail[0]);
+        textf(1, r, typeColor(&sImages[sCursor]), "%.58s", sDetail[0]);
         text(1, r + 1, GREY, sDetail[1]);
         text(1, r + 2, GREY, sDetail[2]);
     }

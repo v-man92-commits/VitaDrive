@@ -19,7 +19,7 @@ Xbox. The Vita behaves like a USB stick or a CD/DVD drive.
 - **Eject from the PC** like a real drive; press ✕ on the Vita to put the disc back.
 - **Create blank images** (8 MB Xbox memory unit up to 64 GB) and **delete images**.
   Deleting a BIN/CUE also deletes its `.bin`/`.cdt` files, unless another `.cue` uses them.
-- **Details** of the highlighted image: format, size in sectors, how it mounts.
+- **Details** of the highlighted image: format, size in sectors, how it mounts. Each type has its own colour in the list.
 - **Web UI**: control it from a phone or PC on the same WiFi (DSPicoDrive's page).
 
 ![Mounted](docs/screen_mounted.png)

@@ -72,6 +72,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 
 ## Change log
 
+* **2026-12-04 14:05:** Each image type has its own colour in the list (and in the details line): discs warm (ISO yellow, UDF tan, Xbox game disc lime, Audio CD pink, mixed-mode orange, data CD pale yellow), PC disks white/blue (FAT12 grey-blue, FAT16 white, FAT32 light blue, exFAT blue, NTFS lavender), Xbox green (FATX green, Xbox HDD teal, XTAF bright green), partitioned salmon (MBR) / aqua (GPT), blank grey, unknown or broken red. README screenshots updated.
+
 * **2026-12-04 13:20:** The Vita could go into auto-standby while a big image was being created (it was only kept awake while mounted), stopping the creation. Now it stays awake while creating too. (Your 32 GB test on build 1310: keep auto-standby off or press a button now and then.)
 
 * **2026-12-04 13:20:** Your crash dumps (creating an image on the Vita, build 04Dec-1110): data abort on the "New image: name" screen, in the loop that trims spaces from the name. The compiler made it a NEON vector load that assumes the name buffer is 8-byte aligned; on the Vita it was at ...d3c (only 4-aligned). Root cause in Claude's self-built toolchain: the linker started the data segment mid-page (0x15074) and the Vita loads every segment at a page boundary, so all data in the app and modules sat 4 bytes off the alignment the compiler assumed. This build links with a script that starts the data segment on a page (as the official VitaSDK does), and the build now fails if any segment isn't page aligned (tools/check_segments.py; it flags the 1110 build). Two of the four dumps were .tmp files cut off mid-write and unreadable; the two complete ones are identical.
