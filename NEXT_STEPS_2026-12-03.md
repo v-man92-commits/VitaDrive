@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 10:55)
+# VitaDrive: next steps (updated 2026-12-04 11:02)
 
 ## Where things stand
 
@@ -14,13 +14,12 @@
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
 ## To do now (you): test build 04Dec-10xx
-1. **Image creation:** first delete the half-made image left by the lock-up (web UI or VitaShell). Then create one (e.g. 1024 MB): the screen shows % and MB going up; when done "Created X.img in N s (M MB/s)". Send that line. ○ cancels.
-2. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
-3. **Original Xbox** with a FATX image (✕) when you get to it.
+1. **Speed:** the TeraCopy figure with this build (was 2.0 MB/s before the 32 KB change).
+2. **Original Xbox** with a FATX image (✕) when you get to it.
 
 ## Done: stage 2 checks
 - ✅ Web UI works well (04 Dec 10:41).
-- Image creation slow (10:41): see change log.
+- ✅ Image creation works, no lock-up (build 04Dec-1051): 4095 MB in 388 s = 10 MB/s, about the memory card's write speed.
 - ✅ CD-Text works (10:48, build 04Dec-08xx).
 - ✅ Eject on the PC, then ✕ to reinsert (04 Dec 08:02).
 - Speed: 2.0 MB/s in TeraCopy (build 04Dec-0754): too slow, see change log.
@@ -69,6 +68,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-04 11:02:** Your test (build 04Dec-1051): image creation works: TEST.img, 4095 MB in 388 s (10 MB/s), listed as Blank. That is the memory card's own write speed, so writing zeros can't go much faster; the only quicker route (not writing the data) is the one that locked the Vita up.
 
 * **2026-12-04 10:55:** Your test of the 10:45 build: creating an image stuck at 0%, then **the Vita locked up**. Setting the file's size in one step (seek past the end + write one byte) hangs the Vita's file system. That's gone completely: creation writes zeros again (the way that worked), but in its own thread with 4 MB writes, so it runs at the memory card's speed instead of 1 MB per screen frame. Lesson noted in the code: never seek past the end of a file on ux0:.
 
