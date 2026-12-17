@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-04 15:55)
+# VitaDrive: next steps (updated 2026-12-17 14:45)
 
 ## Where things stand
 
@@ -14,6 +14,7 @@
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
 ## To do now (you)
+- **Lubuntu boot (kernel panic, 17 Dec):** install this build, boot the Lubuntu ISO again (mounted with ✕/△ as before). When it panics: **photo of the panic screen** (the lines above "Kernel panic"), then SELECT on the Vita and send `ux0:data/VitaDrive/log.txt` (it now ends with the last USB events, with timestamps). If you can, also the Windows check: copy `casper\*.squashfs` off the Vita-mounted ISO and compare it with the same file from the ISO on the PC (TeraCopy Verify or `certutil -hashfile <file> SHA256`).
 - **Write speed (build 04Dec-15xx):** stop the 28 GB copy, eject in Windows, unmount (○), exit VitaDrive, install the new VPK, **reboot the Vita** (the old USB module stays loaded until a reboot), then copy again (TeraCopy can skip files already copied). Note the MB/s, and after the copy: eject, unmount, mount again, check files (TeraCopy "Verify" is best).
 0. **Install this build (04Dec-13xx) and create an image on the Vita again** (START → Create...). Your crash was on build 04Dec-1110; the v0.1 build from 12:00 had the same bug, so don't publish that VPK: use this one for the release.
 1. **Original Xbox** with a FATX image (✕).
@@ -72,6 +73,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-17 14:45:** **Lubuntu ISO boot ended in a kernel panic.** Your log: the drive refused nothing and had no read errors; it survived three USB resets (BIOS, boot loader, Linux) and Linux recognised it as a DVD and started reading. The log then stops because only the first 400 USB events of each connection were kept, so the failure itself wasn't recorded. Now every USB event also goes into a ring of the most recent ones (24 KB, about 300-400 events) with a timestamp in seconds, added at the end of log.txt as "last USB events": the log always ends with what happened just before a failure, and gaps show any long waits. The log code moved to msc/vd_log.c with a host test (8 checks: ring wrap, order, whole lines, timestamps, buffer limits).
 
 * **2026-12-04 15:55:** **Write speed.** Copying 28 GB onto the 32 GB Ventoy image ran at 0-290 KB/s (15:35). Every 32 KB piece from the PC was written to the memory card on its own, and the next piece waited for it; the card is far slower with small writes (image creation with 4 MB writes: ~10 MB/s). Now the USB module collects pieces that follow on from each other in a 1 MB write cache and writes them as one. Held data is written out before anything that could depend on it: a read overlapping it, a write elsewhere, any other command from the PC (sync cache, eject, test unit ready, ...), 100 ms without writes, a disconnect, unmounting. While data is held the drive reports "not safe to unmount" like unsynced writes. A failed deferred write counts as an I/O error. Host tests: 2 MB sequential = 8 card writes instead of 64, overlapping reads see new data, 600 random reads/writes checked against a model, everything on the card after unmount; breaking the overlap flush on purpose makes 3 checks fail.
 

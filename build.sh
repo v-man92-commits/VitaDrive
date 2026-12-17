@@ -45,7 +45,7 @@ T=third_party
 MSC_INC="-Imsc/shim -Imsc -I$T/tinyusb/src -I$T/dspicodrive"
 KFLAGS="-O2 -Wall -nostdlib -ffreestanding"
 mkdir -p "$B/msc"
-for f in msc/vd_usbd.c msc/vd_platform.c msc/vd_files.c msc/vd_msc_cb.c $T/tinyusb/src/class/msc/msc_device.c; do
+for f in msc/vd_usbd.c msc/vd_platform.c msc/vd_log.c msc/vd_files.c msc/vd_msc_cb.c $T/tinyusb/src/class/msc/msc_device.c; do
     arm-vita-eabi-gcc $KFLAGS -std=gnu17 $MSC_INC -c "$f" -o "$B/msc/$(basename "$f").o"
 done
 for f in msc/vd_msc_main.cpp msc/vd_mount.cpp $T/dspicodrive/ImageDisk.cpp $T/dspicodrive/OpticalDrive.cpp; do

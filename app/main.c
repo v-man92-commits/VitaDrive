@@ -45,7 +45,7 @@ int sceMtpIfStartDriver(int flags);
 #define IMAGE_DIR     "ux0:images"
 #define DATA_DIR      "ux0:data/VitaDrive"
 #define LOG_PATH      DATA_DIR "/log.txt"
-#define VD_KLOG_SIZE_APP (64 * 1024)
+#define VD_KLOG_SIZE_APP (96 * 1024)   // main log 64 KB + recent USB events 24 KB
 #define KERNEL_PATH   "ux0:app/VITADRIVE/module/vitadrive_kern.skprx"
 #define USER_PATH     "ux0:app/VITADRIVE/module/vitadrive_user.suprx"
 #define MSC_PATH      "ux0:app/VITADRIVE/module/vitadrive_msc.skprx"

@@ -96,39 +96,6 @@ static bool dwrite(sec_t s, sec_t n, const void* b) { return vdfiles_write(s, n,
 FN_MEDIUM_READSECTORS _DLDI_readSectors_ptr = dread;
 FN_MEDIUM_WRITESECTORS _DLDI_writeSectors_ptr = dwrite;
 
-// ---- log ------------------------------------------------------------------------
-static char sLog[VD_KLOG_SIZE];
-static unsigned sLogLen;
-
-void vdlog(const char* fmt, ...)
-{
-    char line[160];
-    va_list ap;
-    va_start(ap, fmt);
-    int n = vsnprintf(line, sizeof(line), fmt, ap);
-    va_end(ap);
-    if (n < 0)
-        return;
-    if (n >= (int)sizeof(line))
-        n = sizeof(line) - 1;
-    if (sLogLen + n + 1 >= sizeof(sLog))
-        return;
-    memcpy(sLog + sLogLen, line, n);
-    sLogLen += n;
-    sLog[sLogLen++] = '\n';
-}
-
-int vdlog_copyToUser(char* userBuf, int size)
-{
-    if (size <= 0)
-        return 0;
-    unsigned n = sLogLen < (unsigned)size ? sLogLen : (unsigned)size;
-    extern int ksceKernelCopyToUser(void* dst, const void* src, SceSize len);
-    if (ksceKernelCopyToUser(userBuf, sLog, n) < 0)
-        return -1;
-    return (int)n;
-}
-
 // ---- compiler support (no libc in a kernel module) ----------------------------------
 void __aeabi_memcpy(void* d, const void* s, size_t n) { memcpy(d, s, n); }
 void __aeabi_memcpy4(void* d, const void* s, size_t n) { memcpy(d, s, n); }

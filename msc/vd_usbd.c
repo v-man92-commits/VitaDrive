@@ -98,7 +98,8 @@ static uint32_t sLastInLen;         // length of the last IN transfer
 static volatile int sZlpPending;    // our own zero-length packet (not TinyUSB's) is on its way           // what TinyUSB asked for (the request may be bigger)
 static unsigned sTrace;             // the first USB events are logged one by one
 #define TRACE_MAX 400
-#define TRACE(...) do { if (sTrace < TRACE_MAX) { sTrace++; vdlog(__VA_ARGS__); } } while (0)
+// the first TRACE_MAX events of a connection go in the main log, every event in the recent-events ring
+#define TRACE(...) do { int first_ = sTrace < TRACE_MAX; if (first_) sTrace++; vdtrace(first_, __VA_ARGS__); } while (0)
 static volatile int sAttached, sConnected, sRegistered, sStopping, sHighSpeed;
 
 // control requests from SceUdcd's context, handled in the USB thread

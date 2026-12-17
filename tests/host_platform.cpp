@@ -50,3 +50,13 @@ extern "C" void vdlog(const char* fmt, ...)
     va_end(ap);
     printf("\n");
 }
+extern "C" void vdtrace(int toMainLog, const char* fmt, ...)
+{
+    if (!toMainLog || !getenv("VD_TEST_LOG"))
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    printf("\n");
+}

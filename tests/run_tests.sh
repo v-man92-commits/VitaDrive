@@ -23,3 +23,6 @@ WEB=$T/dspicodrive/web
     -Istub -Ipsp2stub -I../../app -I../../$WEB web_harness.cpp ../../app/web_bridge.cpp \
     ../../$WEB/webApp.cpp ../../$WEB/webServer.cpp ../../$WEB/webPage.cpp /tmp/vd_httputil.o -o /tmp/vd_web_harness \
     && cp /tmp/vd_web_harness web_harness && python3 web_test.py; r=$?; rm -f web_harness pin.txt stop busy eject; exit $r)
+
+# The kernel log: main log + ring of recent USB events
+gcc -std=gnu11 -Wall -fsanitize=address,undefined -g -DVD_HOST_TEST tests/log_test.c msc/vd_log.c -o /tmp/vd_log_test && /tmp/vd_log_test
