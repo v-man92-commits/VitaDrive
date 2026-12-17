@@ -1,4 +1,4 @@
-# VitaDrive: next steps (updated 2026-12-17 14:45)
+# VitaDrive: next steps (updated 2026-12-17 14:40)
 
 ## Where things stand
 
@@ -14,7 +14,7 @@
 Disk images (read/write), ISO as a CD/DVD drive and BIN/CUE all work through VitaDrive's own driver.
 
 ## To do now (you)
-- **Lubuntu boot (kernel panic, 17 Dec):** install this build, boot the Lubuntu ISO again (mounted with ✕/△ as before). When it panics: **photo of the panic screen** (the lines above "Kernel panic"), then SELECT on the Vita and send `ux0:data/VitaDrive/log.txt` (it now ends with the last USB events, with timestamps). If you can, also the Windows check: copy `casper\*.squashfs` off the Vita-mounted ISO and compare it with the same file from the ISO on the PC (TeraCopy Verify or `certutil -hashfile <file> SHA256`).
+- **Lubuntu boot:** ✅ booted fine on build 17Dec-1423 (14:35). The first try panicked; this build only changed the log, so the panic may come back now and then. If it does: install this build, boot the Lubuntu ISO again (mounted with ✕/△ as before). When it panics: **photo of the panic screen** (the lines above "Kernel panic"), then SELECT on the Vita and send `ux0:data/VitaDrive/log.txt` (it now ends with the last USB events, with timestamps). If you can, also the Windows check: copy `casper\*.squashfs` off the Vita-mounted ISO and compare it with the same file from the ISO on the PC (TeraCopy Verify or `certutil -hashfile <file> SHA256`).
 - **Write speed (build 04Dec-15xx):** stop the 28 GB copy, eject in Windows, unmount (○), exit VitaDrive, install the new VPK, **reboot the Vita** (the old USB module stays loaded until a reboot), then copy again (TeraCopy can skip files already copied). Note the MB/s, and after the copy: eject, unmount, mount again, check files (TeraCopy "Verify" is best).
 0. **Install this build (04Dec-13xx) and create an image on the Vita again** (START → Create...). Your crash was on build 04Dec-1110; the v0.1 build from 12:00 had the same bug, so don't publish that VPK: use this one for the release.
 1. **Original Xbox** with a FATX image (✕).
@@ -73,6 +73,8 @@ If the Vita freezes: hold power to turn it off. Nothing is installed permanently
 - The path patch offset (0x1738) is the one VitaShell uses; it assumes the same driver version VitaShell supports (3.60–3.74).
 
 ## Change log
+
+* **2026-12-17 14:40:** Lubuntu ISO boot worked on build 17Dec-1423. Nothing in the drive changed since the panic (only the log), so the first failure was intermittent or outside VitaDrive; the new log will show it if it happens again.
 
 * **2026-12-17 14:45:** **Lubuntu ISO boot ended in a kernel panic.** Your log: the drive refused nothing and had no read errors; it survived three USB resets (BIOS, boot loader, Linux) and Linux recognised it as a DVD and started reading. The log then stops because only the first 400 USB events of each connection were kept, so the failure itself wasn't recorded. Now every USB event also goes into a ring of the most recent ones (24 KB, about 300-400 events) with a timestamp in seconds, added at the end of log.txt as "last USB events": the log always ends with what happened just before a failure, and gaps show any long waits. The log code moved to msc/vd_log.c with a host test (8 checks: ring wrap, order, whole lines, timestamps, buffer limits).
 
